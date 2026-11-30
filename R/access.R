@@ -31,6 +31,13 @@ myc_entities <- function(g, type = NULL, as_of = Sys.time()) {
 #' @export
 myc_edges <- function(g, as_of = Sys.time()) edge_rows(g, as_of = as_of)
 
+# Whether an episode is trusted enough to stand behind a fact: at least the fact's own
+# tier. Agents restating a document fact must not ground it or keep it alive.
+sql_vouches <- function(p, e) {
+  rank <- function(col) paste0("CASE ", col, " WHEN 'agent' THEN 1 WHEN 'user' THEN 2 ELSE 3 END")
+  paste0("(", rank(paste0(p, ".source_type")), ") >= (", rank(paste0(e, ".source_tier")), ")")
+}
+
 # Status is computed for the requested time rather than stored, so it can't go stale.
 edge_rows <- function(g, ids = NULL, as_of = Sys.time(), include_superseded = FALSE) {
   at <- if (is.null(as_of)) now_utc() else as_utc(as_of, end_of_day = TRUE)
@@ -47,7 +54,7 @@ edge_rows <- function(g, ids = NULL, as_of = Sys.time(), include_superseded = FA
       (SELECT count(DISTINCT p.source) FROM myc_edge_support s JOIN myc_episodes p USING (episode_id)
         WHERE s.edge_id = e.edge_id AND p.status = 'extracted')::INTEGER AS support,
       coalesce((SELECT bool_or(s.grounded) FROM myc_edge_support s JOIN myc_episodes p USING (episode_id)
-        WHERE s.edge_id = e.edge_id AND p.status = 'extracted'), FALSE) AS grounded,
+        WHERE s.edge_id = e.edge_id AND p.status = 'extracted' AND ", sql_vouches("p", "e"), "), FALSE) AS grounded,
       ep.source, ep.source_type, ep.chunk_ref, e.recorded_at, e.invalidated_by, e.attributes, e.from_id, e.to_id
     FROM myc_edges e
     JOIN myc_entities f ON f.entity_id = e.from_id

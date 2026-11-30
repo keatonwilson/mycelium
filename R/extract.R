@@ -47,9 +47,9 @@ known_names <- function(g, text, limit = 50) {
 }
 
 norm_quote <- function(x) {
-  x <- gsub("[‘’]", "'", x)
-  x <- gsub("[“”]", "\"", x)
-  x <- gsub("[–—]", "-", x)
+  x <- gsub("[\u2018\u2019]", "'", x)
+  x <- gsub("[\u201c\u201d]", "\"", x)
+  x <- gsub("[\u2013\u2014]", "-", x)
   trimws(gsub("\\s+", " ", x))
 }
 

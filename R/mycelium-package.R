@@ -4,6 +4,7 @@
 #' @importFrom tibble tibble as_tibble
 #' @importFrom duckdb duckdb
 #' @importFrom dbplyr sql
+#' @importFrom ragnar ragnar_store_connect
 "_PACKAGE"
 
 .onLoad <- function(libname, pkgname) {

@@ -7,10 +7,11 @@
 #'   disagree with the value in use. `myc_log()` returns every curation action.
 #' @export
 myc_review_queue <- function(g) {
-  out <- as_tibble(DBI::dbGetQuery(g@con, "
+  out <- as_tibble(DBI::dbGetQuery(g@con, paste("
     WITH support AS (
       SELECT s.edge_id, count(*) FILTER (p.status = 'extracted') AS n, bool_or(s.grounded) AS grounded
-      FROM myc_edge_support s JOIN myc_episodes p USING (episode_id) GROUP BY s.edge_id
+      FROM myc_edge_support s JOIN myc_episodes p USING (episode_id)
+      JOIN myc_edges e USING (edge_id) WHERE", sql_vouches("p", "e"), "GROUP BY s.edge_id
     ), live AS (
       SELECT e.*, s.n, s.grounded FROM myc_edges e LEFT JOIN support s USING (edge_id)
       WHERE e.expired_at IS NULL AND e.valid_to IS NULL
@@ -26,7 +27,7 @@ myc_review_queue <- function(g) {
       UNION ALL SELECT 'source_removed', edge_id, fact, recorded_at FROM live WHERE coalesce(n, 0) = 0
       UNION ALL SELECT 'ungrounded', edge_id, fact, recorded_at FROM live
         WHERE NOT coalesce(grounded, FALSE) AND source_tier <> 'human_verified'
-    ) ORDER BY created_at, reason, id"))
+    ) ORDER BY created_at, reason, id")))
   out <- rbind(out, attribute_conflicts(g))
   out[order(out$created_at, out$reason, out$id), ]
 }

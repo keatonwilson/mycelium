@@ -46,6 +46,7 @@ importFrom(S7,
 )
 importFrom(dbplyr,sql)
 importFrom(duckdb,duckdb)
+importFrom(ragnar,ragnar_store_connect)
 importFrom(tibble,
   as_tibble,
   tibble

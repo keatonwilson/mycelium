@@ -10,7 +10,7 @@ Package location: `~/Projects/mycelium`, remote `keatonwilson/mycelium` (public)
 
 ### Decided with Keaton while planning
 
-1. **Authority:** a fact auto-supersedes only facts of equal or lower tier (`human_verified > document > user > agent`). Otherwise both become `contested` and a proposal is queued.
+1. **Authority:** a fact auto-supersedes only facts of equal or lower tier (`human_verified > document > user > agent`). **Revised 2026-11-30:** a lower-tier claim is recorded, flagged and queued, and never changes the status of a higher-tier one. Same-tier, same-date conflicts flag both.
 2. **Grounding:** extraction returns a verbatim quote, and code checks that it occurs in the source. Ungrounded facts stay in the graph but aren't exported to commons by default.
 3. **Storage:** the graph defaults to a separate file, `<store>.mycelium.duckdb`. Co-location is opt-in.
 
@@ -143,9 +143,17 @@ CREATE INDEX myc_episodes_hash ON myc_episodes (content_hash);
 CREATE TABLE myc_entities (
   entity_id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL,
   name_norm TEXT NOT NULL,           -- lower, whitespace collapsed
-  summary TEXT, attributes JSON,
+  summary TEXT,
   merged_into TEXT,                  -- tombstone, so merges are reversible
   created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL
+);
+
+CREATE TABLE myc_attributes (        -- every claim is kept; the value in use is computed
+  attribute_id TEXT PRIMARY KEY, entity_id TEXT NOT NULL,
+  mention TEXT NOT NULL,             -- needed by myc_split()
+  key TEXT NOT NULL, value JSON NOT NULL, episode_id TEXT NOT NULL,
+  source_tier TEXT NOT NULL, valid_from TIMESTAMP NOT NULL,
+  recorded_at TIMESTAMP NOT NULL, expired_at TIMESTAMP
 );
 
 CREATE TABLE myc_aliases (           -- doubles as the resolution log
@@ -222,10 +230,14 @@ CREATE TABLE myc_embeddings (
 | contradicts | new tier >= old, new is later | close old: `valid_to = new.valid_from`, `closed_at`, `invalidated_by` |
 | contradicts | new tier >= old, new is earlier | insert new already closed at `old.valid_from` |
 | contradicts | same date | both contested, queue proposal |
-| contradicts | new tier < old | both contested, queue a `supersede` proposal |
+| contradicts | new tier < old | new is contested, old is untouched, queue a `supersede` proposal |
 | neither | – | insert |
 
 6. **Commit** in one transaction: episode, entities, aliases, edges, support, embeddings, proposals. On failure nothing is written except a `failed` episode row with the error.
+
+**Attributes** are claims. The value in use is the highest tier, then the newest, with no LLM calls. A lower-tier claim that disagrees and isn't older, or an equal-tier claim from the same date, is listed in the review queue as `attribute_conflict`; `myc_confirm()` / `myc_retract()` settle it.
+
+**Grounding and support follow the same rule:** only episodes at or above a fact's tier can ground it or keep it from being listed as "source removed".
 
 **Compile** pulls unseen hashes in waves of 20. Hashes gone from the store become `orphaned`. A fact with no live support is never auto-retracted: it loses support, leaves the commons export, and appears in the review queue as "source removed". Failed episodes retry on the next compile.
 

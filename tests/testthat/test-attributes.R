@@ -146,3 +146,29 @@ test_that("a failed episode leaves no claims", {
   expect_error(say(g, "Pharma", "user", "2026-01-01"))
   expect_equal(nrow(myc_attributes(g)), 0)
 })
+
+test_that("an agent can't ground a document fact by quoting itself", {
+  g <- local_graph()
+  fact <- "Acme's contact is J. Rivera."
+  raw <- contact("Acme", "J. Rivera", fact)
+  raw$CONTACT[[1]]$evidence <- "words that are not in the document"
+  ep <- new_episode(g, "chunk", "The document text.", "a.md", "document", "compile", as_utc("2026-01-01"), "document")
+  expect_null(ingest_episode(g, ep, raw)$error)
+  local_llm(list("Rivera" = contact("Acme", "J. Rivera", fact)))
+  myc_add_episode(g, fact, time = "2026-02-01", source_type = "agent", actor = "agent:bot")
+  e <- myc_edges(g)
+  expect_equal(nrow(e), 1)
+  expect_false(e$grounded)
+  expect_true("ungrounded" %in% myc_review_queue(g)$reason)
+})
+
+test_that("agent support doesn't hide that a document fact lost its document", {
+  g <- local_graph()
+  fact <- "Acme's contact is J. Rivera."
+  ep <- new_episode(g, "chunk", fact, "a.md", "document", "compile", as_utc("2026-01-01"), "document")
+  expect_null(ingest_episode(g, ep, contact("Acme", "J. Rivera", fact))$error)
+  local_llm(list("Rivera" = contact("Acme", "J. Rivera", fact)))
+  myc_add_episode(g, fact, time = "2026-02-01", source_type = "agent", actor = "agent:bot")
+  sync_orphans(g, character())
+  expect_true("source_removed" %in% myc_review_queue(g)$reason)
+})
