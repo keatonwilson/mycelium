@@ -89,3 +89,54 @@ embed_text <- function(g, x) {
   if (is.null(embed) || length(x) == 0) return(NULL)
   embed(x)
 }
+
+fts_load <- function(con) {
+  tryCatch(DBI::dbExecute(con, "LOAD fts"), error = function(e) {
+    DBI::dbExecute(con, "INSTALL fts")
+    DBI::dbExecute(con, "LOAD fts")
+  })
+}
+
+# DuckDB's index doesn't follow inserts, so writers mark it dirty and the next search rebuilds.
+fts_refresh <- function(g) {
+  fts_load(g@con)
+  if (!isTRUE(meta_get(g@con, "fts_dirty"))) return(invisible())
+  if (is_read_only(g)) {
+    cli::cli_inform("Keyword search is missing recent facts: open the graph for writing once to refresh it.",
+      .frequency = "once", .frequency_id = "mycelium_stale_fts")
+    return(invisible())
+  }
+  with_txn(g@con, {
+    DBI::dbExecute(g@con, "PRAGMA create_fts_index('myc_edges', 'edge_id', 'fact', overwrite = 1)")
+    meta_set(g@con, "fts_dirty", FALSE)
+  })
+  invisible()
+}
+
+fts_search <- function(g, query, k) {
+  fts_refresh(g)
+  schemas <- DBI::dbGetQuery(g@con, "SELECT schema_name FROM information_schema.schemata")$schema_name
+  if (!"fts_main_myc_edges" %in% schemas) return(character())
+  DBI::dbGetQuery(g@con, "
+    SELECT edge_id FROM (SELECT edge_id, fts_main_myc_edges.match_bm25(edge_id, ?) AS score FROM myc_edges)
+    WHERE score IS NOT NULL ORDER BY score DESC, edge_id LIMIT ?", params = list(query, as.integer(k)))$edge_id
+}
+
+is_read_only <- function(g) {
+  isTRUE(DBI::dbGetQuery(g@con, "SELECT current_setting('access_mode') AS m")$m %in% c("read_only", "READ_ONLY"))
+}
+
+# Exact row images for undo: rows go out and come back as JSON, typed by the table itself.
+rows_to_json <- function(con, table, where) {
+  DBI::dbGetQuery(con, paste("SELECT to_json(t)::VARCHAR AS j FROM", table, "t WHERE", where, "ORDER BY 1"))$j
+}
+
+rows_from_json <- function(con, table, rows) {
+  cols <- DBI::dbGetQuery(con, "SELECT column_name, data_type FROM information_schema.columns
+    WHERE table_name = ? ORDER BY ordinal_position", params = list(table))
+  shape <- to_json(as.list(set_names(cols$data_type, cols$column_name)))
+  purrr::walk(rows, function(row) {
+    DBI::dbExecute(con, paste0("INSERT INTO ", table, " SELECT unnest(json_transform(?::JSON, ",
+      DBI::dbQuoteString(con, shape), "))"), params = list(row))
+  })
+}

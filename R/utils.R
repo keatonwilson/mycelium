@@ -4,6 +4,7 @@ myc_abort <- function(message, class, ..., call = caller_env(), .envir = caller_
 
 the <- new.env(parent = emptyenv())
 the$id <- 0
+the$force_propose <- FALSE
 
 # Hash-based so that creating ids never advances the user's RNG.
 new_id <- function(prefix) {
