@@ -1,0 +1,5 @@
+# mycelium
+
+Temporal knowledge graphs as agent context in R, layered on ragnar stores.
+
+Status: planning. See the [implementation plan](docs/implementation-plan.md).
