@@ -1,0 +1,6 @@
+^docs$
+^\.superpowers$
+^LICENSE\.md$
+^\.github$
+^_pkgdown\.yml$
+^tests/testthat/_problems$
