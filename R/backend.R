@@ -46,3 +46,46 @@ default_graph_path <- function(location) {
   if (grepl(":memory:", location, fixed = TRUE)) return(":memory:")
   paste0(sub("\\.duckdb$", "", location), ".mycelium.duckdb")
 }
+
+# DuckDB-specific SQL lives below; everything else in the package is portable.
+
+# Numbers only, so safe to inline. DuckDB can't bind a FLOAT[] parameter from R.
+sql_vector <- function(x) {
+  x <- as.numeric(x)
+  if (anyNA(x)) myc_abort("The embedding contains missing values.", "embed")
+  paste0("[", paste(format(x, digits = 9, scientific = TRUE, trim = TRUE), collapse = ","), "]::FLOAT[]")
+}
+
+# shortcut: linear scan over embeddings, add an HNSW index past ~100k facts
+vector_search <- function(g, type, vec, k) {
+  as_tibble(DBI::dbGetQuery(g@con, paste0(
+    "SELECT object_id, list_cosine_similarity(embedding, ", sql_vector(vec), ") AS score
+     FROM myc_embeddings WHERE object_type = ? ORDER BY score DESC, object_id LIMIT ?"
+  ), params = list(type, as.integer(k))))
+}
+
+write_embedding <- function(con, type, id, text, vec) {
+  DBI::dbExecute(con, paste0(
+    "INSERT INTO myc_embeddings VALUES (?, ?, ?, ", sql_vector(vec), ")
+     ON CONFLICT (object_type, object_id) DO UPDATE SET text_hash = excluded.text_hash, embedding = excluded.embedding"
+  ), params = list(type, id, hash(text)))
+}
+
+name_candidates <- function(g, type, name, k) {
+  as_tibble(DBI::dbGetQuery(g@con, "
+    SELECT e.entity_id AS object_id, max(jaro_winkler_similarity(a.alias_norm, ?)) AS score
+    FROM myc_entities e JOIN myc_aliases a USING (entity_id)
+    WHERE e.type = ? AND e.merged_into IS NULL GROUP BY ALL ORDER BY score DESC, object_id LIMIT ?",
+    params = list(norm_name(name), type, as.integer(k))))
+}
+
+sql_ids <- function(con, ids) {
+  if (length(ids) == 0) return("(NULL)")
+  paste0("(", paste(DBI::dbQuoteString(con, unique(ids)), collapse = ", "), ")")
+}
+
+embed_text <- function(g, x) {
+  embed <- store_embed(g@store)
+  if (is.null(embed) || length(x) == 0) return(NULL)
+  embed(x)
+}

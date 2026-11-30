@@ -1,0 +1,125 @@
+extraction_type <- function(schema) {
+  entities <- purrr::map(schema@entities, \(t) ellmer::type_array(t, required = FALSE))
+  relations <- purrr::map(schema@relations, function(r) {
+    item <- ellmer::type_object(
+      .description = NULL,
+      from = ellmer::type_string(paste("Name of the", paste(r@from, collapse = " or "))),
+      to = ellmer::type_string(paste("Name of the", paste(r@to, collapse = " or "))),
+      fact = ellmer::type_string("One standalone sentence stating the fact"),
+      evidence = ellmer::type_string("Exact quote from the source text"),
+      valid_from = ellmer::type_string("YYYY-MM-DD", required = FALSE),
+      valid_to = ellmer::type_string("YYYY-MM-DD", required = FALSE),
+      !!!(if (!is.null(r@attributes)) list(attributes = r@attributes))
+    )
+    ellmer::type_array(item, r@description, required = FALSE)
+  })
+  ellmer::type_object(.description = NULL, !!!entities, !!!relations)
+}
+
+schema_text <- function(schema) {
+  rel <- purrr::imap_chr(schema@relations, function(r, nm) {
+    paste0("- ", nm, ": ", paste(r@from, collapse = "/"), " -> ", paste(r@to, collapse = "/"),
+      if (!is.null(r@description)) paste0(" (", r@description, ")"))
+  })
+  paste(c(paste("Entity types:", paste(names(schema@entities), collapse = ", ")), rel), collapse = "\n")
+}
+
+extraction_prompt <- function(g, ep) {
+  render_prompt("extract",
+    text = ep$content, context = ep$context %|% "", source = ep$source,
+    time = format(ep$episode_time, "%Y-%m-%d"), schema = schema_text(g@schema),
+    known = paste(known_names(g, ep$content), collapse = "\n")
+  )
+}
+
+known_names <- function(g, text, limit = 50) {
+  x <- DBI::dbGetQuery(g@con, "
+    SELECT DISTINCT e.name, e.type FROM myc_entities e JOIN myc_aliases a USING (entity_id)
+    WHERE e.merged_into IS NULL AND contains(?, a.alias_norm) LIMIT ?",
+    params = list(norm_name(text), limit))
+  if (!is.null(store_embed(g@store))) {
+    near <- vector_search(g, "entity", embed_text(g, text), 10)
+    x <- rbind(x, entity_rows(g, near$object_id)[c("name", "type")])
+  }
+  x <- unique(x)
+  if (nrow(x) == 0) return("(none)")
+  paste0(x$name, " (", x$type, ")")
+}
+
+norm_quote <- function(x) {
+  x <- gsub("[‘’]", "'", x)
+  x <- gsub("[“”]", "\"", x)
+  x <- gsub("[–—]", "-", x)
+  trimws(gsub("\\s+", " ", x))
+}
+
+is_grounded <- function(evidence, content) {
+  if (!is_string(evidence)) return(FALSE)
+  quote <- norm_quote(evidence)
+  nchar(quote) >= 10 && grepl(quote, norm_quote(content), fixed = TRUE)
+}
+
+empty_facts <- function() {
+  tibble(
+    relation = character(), from = character(), from_type = character(),
+    to = character(), to_type = character(), fact = character(), evidence = character(),
+    grounded = logical(), valid_from = now_utc()[0], valid_to = now_utc()[0], attributes = character()
+  )
+}
+
+parse_extraction <- function(raw, schema, content, time) {
+  if (!is.list(raw)) {
+    myc_abort("The model returned no usable extraction.", "extract")
+  }
+  entities <- purrr::list_rbind(purrr::map(names(schema@entities), function(type) {
+    purrr::list_rbind(purrr::map(raw[[type]], function(e) {
+      if (!is_string(e$name) || !nzchar(trimws(e$name))) return(NULL)
+      attrs <- purrr::compact(e[setdiff(names(e), "name")])
+      tibble(type = type, name = trimws(e$name), attributes = if (length(attrs)) to_json(attrs) else NA_character_)
+    }))
+  }))
+  if (nrow(entities) == 0) entities <- tibble(type = character(), name = character(), attributes = character())
+  entities <- dplyr::distinct(entities, .data$type, norm = norm_name(.data$name), .keep_all = TRUE)
+
+  facts <- purrr::list_rbind(purrr::imap(schema@relations, function(rel, nm) {
+    purrr::list_rbind(purrr::map(raw[[nm]], function(f) {
+      if (!is_string(f$from) || !is_string(f$to) || !is_string(f$fact) || !nzchar(trimws(f$fact))) return(NULL)
+      from_type <- endpoint_type(f$from, rel@from, entities)
+      to_type <- endpoint_type(f$to, rel@to, entities)
+      if (is.null(from_type) || is.null(to_type)) return(NULL)
+      valid_from <- parse_date(f$valid_from) %||% time
+      valid_to <- parse_date(f$valid_to)
+      if (is.null(valid_to) || valid_to <= valid_from) valid_to <- as.POSIXct(NA, tz = "UTC")
+      tibble(
+        relation = nm, from = trimws(f$from), from_type = from_type, to = trimws(f$to), to_type = to_type,
+        fact = trimws(gsub("\\s+", " ", f$fact)), evidence = as.character(f$evidence %||% NA),
+        grounded = is_grounded(f$evidence, content), valid_from = valid_from, valid_to = valid_to,
+        attributes = if (length(f$attributes)) to_json(f$attributes) else NA_character_
+      )
+    }))
+  }))
+  if (nrow(facts) == 0) facts <- empty_facts()
+  facts <- dplyr::distinct(facts, .data$relation, norm_name(.data$from), norm_name(.data$to), norm_name(.data$fact), .keep_all = TRUE)
+  facts <- facts[names(empty_facts())]
+
+  implied <- dplyr::distinct(tibble(type = c(facts$from_type, facts$to_type), name = c(facts$from, facts$to), attributes = NA_character_))
+  implied$norm <- norm_name(implied$name)
+  entities <- dplyr::bind_rows(entities, dplyr::anti_join(implied, entities, by = c("type", "norm")))
+  list(entities = dplyr::distinct(entities, .data$type, .data$norm, .keep_all = TRUE), facts = facts)
+}
+
+# An endpoint must be an extracted entity of an allowed type. If the model left it
+# out of the entity lists, it is only usable when the type is unambiguous and the
+# name wasn't extracted as something else.
+endpoint_type <- function(name, allowed, entities) {
+  seen <- entities$type[entities$norm == norm_name(name)]
+  hit <- intersect(allowed, seen)
+  if (length(hit) > 0) return(hit[[1]])
+  if (length(seen) == 0 && length(allowed) == 1) return(allowed)
+  NULL
+}
+
+parse_date <- function(x) {
+  if (!is_string(x)) return(NULL)
+  tryCatch(as_utc(x), mycelium_error_time = function(e) NULL)
+}

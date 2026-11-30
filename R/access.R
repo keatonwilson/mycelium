@@ -1,0 +1,52 @@
+#' Entities and facts as tibbles
+#'
+#' @param g A [myc_graph()].
+#' @param type Keep only this entity type.
+#' @param as_of Keep facts true at this time. A date means the end of that day, UTC.
+#'   `NULL` returns every fact ever recorded, including retracted ones.
+#' @returns A tibble.
+#' @export
+myc_entities <- function(g, type = NULL) {
+  x <- as_tibble(DBI::dbGetQuery(g@con, "
+    SELECT e.entity_id, e.type, e.name, e.summary, e.attributes, e.created_at,
+      list_sort(list(DISTINCT a.alias)) AS aliases,
+      max(CASE a.method WHEN 'llm' THEN 3 WHEN 'embedding' THEN 2 WHEN 'alias' THEN 1 ELSE 0 END) AS weakest,
+      bool_or(a.method = 'human') AS human,
+      (SELECT count(*) FROM myc_edges f WHERE f.expired_at IS NULL AND e.entity_id IN (f.from_id, f.to_id)) AS n_facts
+    FROM myc_entities e LEFT JOIN myc_aliases a USING (entity_id)
+    WHERE e.merged_into IS NULL GROUP BY ALL ORDER BY e.type, e.name, e.entity_id"))
+  x$resolution <- ifelse(x$human %in% TRUE, "human", c("exact", "alias", "embedding", "llm")[x$weakest + 1])
+  x$weakest <- x$human <- NULL
+  if (!is.null(type)) x <- x[x$type %in% type, ]
+  x
+}
+
+#' @rdname myc_entities
+#' @export
+myc_edges <- function(g, as_of = Sys.time()) edge_rows(g, as_of = as_of)
+
+# Status is computed for the requested time rather than stored, so it can't go stale.
+edge_rows <- function(g, ids = NULL, as_of = Sys.time(), include_superseded = FALSE) {
+  at <- if (is.null(as_of)) now_utc() else as_utc(as_of, end_of_day = TRUE)
+  where <- c(
+    if (!is.null(ids)) paste("e.edge_id IN", sql_ids(g@con, ids)),
+    if (!is.null(as_of)) c("e.expired_at IS NULL", "e.valid_from <= $1"),
+    if (!is.null(as_of) && !include_superseded) "(e.valid_to IS NULL OR e.valid_to > $1)"
+  )
+  as_tibble(DBI::dbGetQuery(g@con, paste("
+    SELECT e.edge_id, e.relation, f.name AS \"from\", t.name AS \"to\", e.fact, e.valid_from, e.valid_to,
+      CASE WHEN e.expired_at IS NOT NULL THEN 'retracted' WHEN e.valid_from > $1 THEN 'future'
+        WHEN e.valid_to <= $1 THEN 'superseded' WHEN e.contested THEN 'contested' ELSE 'current' END AS status,
+      e.source_tier,
+      (SELECT count(DISTINCT p.source) FROM myc_edge_support s JOIN myc_episodes p USING (episode_id)
+        WHERE s.edge_id = e.edge_id AND p.status = 'extracted')::INTEGER AS support,
+      coalesce((SELECT bool_or(s.grounded) FROM myc_edge_support s JOIN myc_episodes p USING (episode_id)
+        WHERE s.edge_id = e.edge_id AND p.status = 'extracted'), FALSE) AS grounded,
+      ep.source, ep.source_type, ep.chunk_ref, e.recorded_at, e.invalidated_by, e.attributes, e.from_id, e.to_id
+    FROM myc_edges e
+    JOIN myc_entities f ON f.entity_id = e.from_id
+    JOIN myc_entities t ON t.entity_id = e.to_id
+    LEFT JOIN myc_episodes ep ON ep.episode_id = e.episode_id",
+    if (length(where)) paste("WHERE", paste(where, collapse = " AND ")),
+    "ORDER BY e.valid_from, e.recorded_at, e.edge_id"), params = list(at)))
+}

@@ -1,0 +1,68 @@
+# Starting points, to be tuned against the eval corpus.
+resolve_low <- function() getOption("mycelium.resolve_low", 0.75)
+resolve_high <- function() getOption("mycelium.resolve_high", 0.92)
+
+entity_rows <- function(g, ids) {
+  as_tibble(DBI::dbGetQuery(g@con, paste0(
+    "SELECT entity_id, type, name, attributes FROM myc_entities
+     WHERE merged_into IS NULL AND entity_id IN ", sql_ids(g@con, ids))))
+}
+
+# shortcut: names new in the same episode aren't compared with each other, add if evals show duplicates
+resolve_entities <- function(g, entities, content) {
+  vecs <- embed_text(g, entities$name)
+  res <- purrr::list_rbind(purrr::map(seq_len(nrow(entities)), function(i) {
+    resolve_one(g, entities$type[[i]], entities$name[[i]], vecs[i, ], content)
+  }))
+  entities$entity_id <- res$entity_id
+  entities$method <- res$method
+  entities$score <- res$score
+  entities$vec <- purrr::map(seq_len(nrow(entities)), \(i) vecs[i, ])
+  entities
+}
+
+resolve_one <- function(g, type, name, vec, content) {
+  hit <- function(id, method, score = NA_real_) tibble(entity_id = id, method = method, score = score)
+  norm <- norm_name(name)
+
+  exact <- DBI::dbGetQuery(g@con, "
+    SELECT entity_id FROM myc_entities WHERE type = ? AND name_norm = ? AND merged_into IS NULL
+    ORDER BY created_at, entity_id LIMIT 1", params = list(type, norm))$entity_id
+  if (length(exact)) return(hit(exact, "exact"))
+
+  alias <- DBI::dbGetQuery(g@con, "
+    SELECT DISTINCT entity_id FROM myc_aliases a JOIN myc_entities e USING (entity_id)
+    WHERE e.type = ? AND a.alias_norm = ? AND e.merged_into IS NULL
+    ORDER BY entity_id", params = list(type, norm))$entity_id
+  if (length(alias) == 1) return(hit(alias, "alias"))
+
+  cand <- if (is.null(vec)) name_candidates(g, type, name, 5) else vector_search(g, "entity", vec, 20)
+  rows <- entity_rows(g, cand$object_id)
+  rows <- rows[rows$type == type, ]
+  rows$score <- cand$score[match(rows$entity_id, cand$object_id)]
+  rows <- rows[rows$score >= resolve_low(), ]
+  rows <- utils::head(rows[order(-rows$score), ], 3)
+
+  # Short single-token names look alike to embeddings, and name similarity alone never decides.
+  short <- nchar(norm) < 6 && !grepl(" ", norm)
+  if (nrow(rows) > 0 && !is.null(vec) && !short && rows$score[[1]] >= resolve_high()) {
+    return(hit(rows$entity_id[[1]], "embedding", rows$score[[1]]))
+  }
+  same <- purrr::detect_index(seq_len(nrow(rows)), function(i) {
+    ans <- llm_judge(g@chat, "resolve-entity",
+      ellmer::type_object(same = ellmer::type_boolean("TRUE only if both names are the same entity")),
+      type = type, name = name, text = substr(content, 1, 1000),
+      candidate = rows$name[[i]], about = entity_about(g, rows$entity_id[[i]])
+    )
+    isTRUE(ans$same)
+  })
+  if (same > 0) return(hit(rows$entity_id[[same]], "llm", rows$score[[same]]))
+  hit(new_id("ent"), "new")
+}
+
+entity_about <- function(g, id) {
+  facts <- DBI::dbGetQuery(g@con, "
+    SELECT fact FROM myc_edges WHERE (from_id = ? OR to_id = ?) AND expired_at IS NULL
+    ORDER BY recorded_at DESC LIMIT 3", params = list(id, id))$fact
+  if (length(facts) == 0) "(nothing yet)" else paste(facts, collapse = " ")
+}

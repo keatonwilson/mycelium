@@ -19,10 +19,17 @@ URL: https://github.com/keatonwilson/mycelium
 BugReports: https://github.com/keatonwilson/mycelium/issues
 Config/roxygen2/version: 8.1.1
 Collate: 
+    'access.R'
     'backend.R'
+    'curate.R'
     'ddl.R'
+    'extract.R'
     'schema.R'
     'utils.R'
     'graph.R'
+    'ingest.R'
+    'llm.R'
     'mycelium-package.R'
     'ragnar-adapter.R'
+    'resolve.R'
+    'temporal.R'
