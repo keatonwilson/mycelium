@@ -4,7 +4,7 @@ resolve_high <- function() getOption("mycelium.resolve_high", 0.92)
 
 entity_rows <- function(g, ids) {
   as_tibble(DBI::dbGetQuery(g@con, paste0(
-    "SELECT entity_id, type, name, attributes FROM myc_entities
+    "SELECT entity_id, type, name FROM myc_entities
      WHERE merged_into IS NULL AND entity_id IN ", sql_ids(g@con, ids))))
 }
 

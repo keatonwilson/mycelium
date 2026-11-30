@@ -3,10 +3,11 @@
 #' @param g A [myc_graph()].
 #' @returns `myc_review_queue()` returns what needs a person: proposals, contested
 #'   facts, uncertain merges, unconfirmed agent facts, facts whose source was removed,
-#'   and facts without a matching quote. `myc_log()` returns every curation action.
+#'   and facts without a matching quote, and attribute claims that
+#'   disagree with the value in use. `myc_log()` returns every curation action.
 #' @export
 myc_review_queue <- function(g) {
-  as_tibble(DBI::dbGetQuery(g@con, "
+  out <- as_tibble(DBI::dbGetQuery(g@con, "
     WITH support AS (
       SELECT s.edge_id, count(*) FILTER (p.status = 'extracted') AS n, bool_or(s.grounded) AS grounded
       FROM myc_edge_support s JOIN myc_episodes p USING (episode_id) GROUP BY s.edge_id
@@ -26,6 +27,8 @@ myc_review_queue <- function(g) {
       UNION ALL SELECT 'ungrounded', edge_id, fact, recorded_at FROM live
         WHERE NOT coalesce(grounded, FALSE) AND source_tier <> 'human_verified'
     ) ORDER BY created_at, reason, id"))
+  out <- rbind(out, attribute_conflicts(g))
+  out[order(out$created_at, out$reason, out$id), ]
 }
 
 #' @rdname myc_review_queue

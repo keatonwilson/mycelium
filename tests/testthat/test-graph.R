@@ -17,11 +17,11 @@ test_that("the default graph file sits beside the store and survives its overwri
   expect_equal(nrow(DBI::dbReadTable(g@con, "myc_aliases")), 1)
 })
 
-test_that("all eight tables exist and meta records the version", {
+test_that("all nine tables exist and meta records the version", {
   g <- local_graph()
   expect_setequal(
     DBI::dbListTables(g@con),
-    paste0("myc_", c("meta", "episodes", "entities", "aliases", "edges", "edge_support", "curation_log", "embeddings"))
+    paste0("myc_", c("meta", "episodes", "entities", "aliases", "edges", "edge_support", "curation_log", "embeddings", "attributes"))
   )
   expect_equal(meta_get(g@con, "schema_version"), 1L)
 })

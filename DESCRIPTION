@@ -20,6 +20,7 @@ BugReports: https://github.com/keatonwilson/mycelium/issues
 Config/roxygen2/version: 8.1.1
 Collate: 
     'access.R'
+    'attributes.R'
     'backend.R'
     'curate.R'
     'ddl.R'

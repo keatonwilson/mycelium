@@ -47,12 +47,12 @@ test_that("older news arriving late is stored already closed", {
   expect_equal(myc_edges(g, as_of = NULL)$valid_to[myc_edges(g, as_of = NULL)$to == "J. Rivera"], d("2026-06-30"))
 })
 
-test_that("a lower tier contests and queues a proposal instead of superseding", {
+test_that("a lower tier is flagged and queued, and leaves the trusted fact alone", {
   g <- local_graph()
   local_llm(list("is J. Rivera" = rivera, "is L. Chen" = chen), judge = judge_contra)
   myc_add_episode(g, "Acme's contact is J. Rivera.", time = "2025-01-10", source_type = "user")
   myc_add_episode(g, "Acme's contact is L. Chen.", time = "2026-06-30", source_type = "agent")
-  expect_equal(myc_edges(g)$status, c("contested", "contested"))
+  expect_equal(set_names(myc_edges(g)$status, myc_edges(g)$to), c("J. Rivera" = "current", "L. Chen" = "contested"))
   log <- DBI::dbReadTable(g@con, "myc_curation_log")
   expect_equal(log$action, "supersede")
   expect_equal(log$state, "proposed")
@@ -97,4 +97,24 @@ test_that("a fact learned today is visible with a Date as_of", {
   myc_add_episode(g, "Acme's contact is J. Rivera.", time = as.POSIXct("2026-11-30 15:00", tz = "UTC"))
   expect_equal(nrow(myc_edges(g, as_of = as.Date("2026-11-30"))), 1)
   expect_equal(nrow(myc_edges(g, as_of = as.Date("2026-11-29"))), 0)
+})
+
+test_that("a lower tier can't touch a trusted fact whatever its date", {
+  for (when in c("2024-01-01", "2025-01-10", "2026-06-30")) {
+    g <- local_graph()
+    local_llm(list("is J. Rivera" = rivera, "is L. Chen" = chen), judge = judge_contra)
+    myc_add_episode(g, "Acme's contact is J. Rivera.", time = "2025-01-10", source_type = "user")
+    before <- DBI::dbReadTable(g@con, "myc_edges")
+    myc_add_episode(g, "Acme's contact is L. Chen.", time = when, source_type = "agent")
+    after <- DBI::dbReadTable(g@con, "myc_edges")
+    expect_equal(after[after$edge_id == before$edge_id, ], before, ignore_attr = TRUE)
+  }
+})
+
+test_that("same-tier facts from the same date flag each other", {
+  g <- local_graph()
+  local_llm(list("is J. Rivera" = rivera, "is L. Chen" = chen), judge = judge_contra)
+  myc_add_episode(g, "Acme's contact is J. Rivera.", time = "2025-01-10")
+  myc_add_episode(g, "Acme's contact is L. Chen.", time = "2025-01-10")
+  expect_equal(myc_edges(g)$status, c("contested", "contested"))
 })

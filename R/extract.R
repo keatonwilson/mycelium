@@ -74,7 +74,7 @@ parse_extraction <- function(raw, schema, content, time) {
   entities <- purrr::list_rbind(purrr::map(names(schema@entities), function(type) {
     purrr::list_rbind(purrr::map(raw[[type]], function(e) {
       if (!is_string(e$name) || !nzchar(trimws(e$name))) return(NULL)
-      attrs <- purrr::compact(e[setdiff(names(e), "name")])
+      attrs <- purrr::compact(e[setdiff(intersect(names(e), names(schema@entities[[type]]@properties)), "name")])
       tibble(type = type, name = trimws(e$name), attributes = if (length(attrs)) to_json(attrs) else NA_character_)
     }))
   }))

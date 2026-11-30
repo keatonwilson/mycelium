@@ -15,7 +15,8 @@ myc_log(g)
 \value{
 \code{myc_review_queue()} returns what needs a person: proposals, contested
 facts, uncertain merges, unconfirmed agent facts, facts whose source was removed,
-and facts without a matching quote. \code{myc_log()} returns every curation action.
+and facts without a matching quote, and attribute claims that
+disagree with the value in use. \code{myc_log()} returns every curation action.
 }
 \description{
 Review queue and audit log

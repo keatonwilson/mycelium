@@ -3,7 +3,7 @@ agent <- "agent:bot"
 snapshot <- function(g) {
   cols <- c(
     myc_entities = "* EXCLUDE (updated_at)", myc_aliases = "*", myc_edges = "*",
-    myc_edge_support = "*", myc_embeddings = "object_type, object_id, text_hash", myc_episodes = "episode_id, status"
+    myc_edge_support = "*", myc_embeddings = "object_type, object_id, text_hash", myc_episodes = "episode_id, status", myc_attributes = "*"
   )
   purrr::imap(cols, \(sel, t) DBI::dbGetQuery(g@con, paste("SELECT", sel, "FROM", t, "ORDER BY ALL")))
 }
@@ -178,7 +178,7 @@ test_that("approving a supersede proposal closes the old fact and clears the con
   expect_equal(e$valid_to[e$to == "J. Rivera"], as_utc("2025-06-01"))
   expect_equal(myc_edges(g)$status, "current")
   myc_undo(g, p, actor = human)
-  expect_equal(myc_edges(g)$status, c("contested", "contested"))
+  expect_equal(myc_edges(g)$status, c("current", "contested"))
 })
 
 test_that("rejecting a supersede proposal retracts nothing but clears the trusted fact", {

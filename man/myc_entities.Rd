@@ -5,7 +5,7 @@
 \alias{myc_edges}
 \title{Entities and facts as tibbles}
 \usage{
-myc_entities(g, type = NULL)
+myc_entities(g, type = NULL, as_of = Sys.time())
 
 myc_edges(g, as_of = Sys.time())
 }

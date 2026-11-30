@@ -6,9 +6,9 @@
 #'   `NULL` returns every fact ever recorded, including retracted ones.
 #' @returns A tibble.
 #' @export
-myc_entities <- function(g, type = NULL) {
+myc_entities <- function(g, type = NULL, as_of = Sys.time()) {
   x <- as_tibble(DBI::dbGetQuery(g@con, "
-    SELECT e.entity_id, e.type, e.name, e.summary, e.attributes, e.created_at,
+    SELECT e.entity_id, e.type, e.name, e.summary, e.created_at,
       list_sort(list(DISTINCT a.alias)) AS aliases,
       max(CASE a.method WHEN 'llm' THEN 3 WHEN 'embedding' THEN 2 WHEN 'alias' THEN 1 ELSE 0 END) AS weakest,
       bool_or(a.method = 'human') AS human,
@@ -17,6 +17,12 @@ myc_entities <- function(g, type = NULL) {
     WHERE e.merged_into IS NULL GROUP BY ALL ORDER BY e.type, e.name, e.entity_id"))
   x$resolution <- ifelse(x$human %in% TRUE, "human", c("exact", "alias", "embedding", "llm")[x$weakest + 1])
   x$weakest <- x$human <- NULL
+  won <- attribute_rows(g, as_of)
+  won <- won[won$status == "current", ]
+  json <- purrr::map_chr(split(won, won$entity_id), function(d) {
+    paste0("{", paste0(purrr::map_chr(d$key, to_json), ":", d$json, collapse = ","), "}")
+  })
+  x$attributes <- unname(json[x$entity_id])
   if (!is.null(type)) x <- x[x$type %in% type, ]
   x
 }

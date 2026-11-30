@@ -61,8 +61,8 @@ may_apply <- function(g, action, actor) {
 #' Every change is logged and can be undone. Agents are limited by [myc_policy()]:
 #' anything beyond it becomes a proposal.
 #'
-#' * `myc_confirm()` marks a fact human-verified. An agent's confirmation is only logged.
-#' * `myc_retract()` says a fact was never true. It disappears from every `as_of`, but
+#' * `myc_confirm()` marks a fact or an attribute claim human-verified. An agent's confirmation is only logged.
+#' * `myc_retract()` says a fact or an attribute claim was never true. It disappears from every `as_of`, but
 #'   stays in [myc_history()].
 #' * `myc_correct()` retracts a fact and records its replacement.
 #' * `myc_merge()` combines entities; the first id survives.
@@ -135,13 +135,16 @@ targets_of <- function(action, args) {
   ids <- switch(action, merge = args$entity_ids, split = args$entity_id, annotate = args$id,
     supersede = list(args$new, args$old), args$fact_id)
   ids <- as.character(unlist(ids))
-  list(type = if (all(startsWith(ids, "ent_"))) "entity" else "edge", ids = ids)
+  kind <- if (length(ids) == 0) "edge" else substr(ids[[1]], 1, 4)
+  list(type = switch(kind, ent_ = "entity", att_ = "attribute", "edge"), ids = ids)
 }
 
 check_targets <- function(g, action, args, call = caller_env()) {
   target <- targets_of(action, args)
   if (length(target$ids) == 0) myc_abort("No target given.", "target", call = call)
-  live <- if (target$type == "entity") {
+  live <- if (target$type == "attribute") {
+    DBI::dbGetQuery(g@con, paste("SELECT attribute_id AS id, key AS type FROM myc_attributes WHERE expired_at IS NULL AND attribute_id IN", sql_ids(g@con, target$ids)))
+  } else if (target$type == "entity") {
     DBI::dbGetQuery(g@con, paste("SELECT entity_id AS id, type FROM myc_entities WHERE merged_into IS NULL AND entity_id IN", sql_ids(g@con, target$ids)))
   } else {
     DBI::dbGetQuery(g@con, paste("SELECT edge_id AS id, relation AS type FROM myc_edges WHERE expired_at IS NULL AND edge_id IN", sql_ids(g@con, target$ids)))
@@ -150,8 +153,8 @@ check_targets <- function(g, action, args, call = caller_env()) {
   if (length(missing) > 0) {
     myc_abort("{.val {missing}} doesn't exist, or has since been retracted or merged.", "target", call = call)
   }
-  wants <- switch(action, merge = , split = "entity", annotate = target$type, "edge")
-  if (target$type != wants) myc_abort("{.val {action}} needs {wants} ids.", "target", call = call)
+  wants <- switch(action, merge = , split = "entity", annotate = target$type, confirm = , retract = c("edge", "attribute"), "edge")
+  if (!target$type %in% wants) myc_abort("{.val {action}} needs {wants} ids.", "target", call = call)
   if (action == "merge" && (length(target$ids) < 2 || length(unique(live$type)) > 1)) {
     myc_abort("Merging needs at least two entities of the same type.", "target", call = call)
   }
@@ -210,12 +213,14 @@ apply_action <- function(g, action, args, actor, reason, proposal = NULL) {
 }
 
 scope_of <- function(g, action, args) {
-  none <- list(edges = character(), entities = character(), episodes = character())
+  none <- list(edges = character(), entities = character(), episodes = character(), attributes = character())
   touching <- function(ids) {
     ids <- sql_ids(g@con, ids)
     DBI::dbGetQuery(g@con, paste("SELECT edge_id FROM myc_edges WHERE from_id IN", ids, "OR to_id IN", ids))$edge_id
   }
-  ids <- targets_of(action, args)$ids
+  target <- targets_of(action, args)
+  ids <- target$ids
+  if (target$type == "attribute" && action != "annotate") return(utils::modifyList(none, list(attributes = ids)))
   switch(action,
     merge = utils::modifyList(none, list(edges = touching(ids), entities = ids)),
     split = utils::modifyList(none, list(edges = split_edges(g, args)$all, entities = ids)),
@@ -232,6 +237,7 @@ scope_tables <- function(con, scope) {
     myc_edge_support = paste("edge_id IN", edges),
     myc_entities = paste("entity_id IN", entities),
     myc_aliases = paste("entity_id IN", entities),
+    myc_attributes = paste("entity_id IN", entities, "OR attribute_id IN", sql_ids(con, scope$attributes)),
     myc_episodes = paste("episode_id IN", sql_ids(con, scope$episodes)),
     myc_embeddings = paste("object_id IN", sql_ids(con, c(scope$edges, scope$entities)))
   )
@@ -245,12 +251,17 @@ capture <- function(con, scope, hashable = FALSE) {
 
 apply_confirm <- function(con, args, actor) {
   if (is_human(actor)) {
-    DBI::dbExecute(con, "UPDATE myc_edges SET source_tier = 'human_verified' WHERE edge_id = ?", params = list(args$fact_id))
+    purrr::walk(c("myc_edges", "myc_attributes"), function(table) {
+      DBI::dbExecute(con, paste("UPDATE", table, "SET source_tier = 'human_verified' WHERE", id_column(table), "= ?"), params = list(args$fact_id))
+    })
   }
   list()
 }
 
+id_column <- function(table) switch(table, myc_edges = "edge_id", myc_attributes = "attribute_id")
+
 apply_retract <- function(con, args, now, by = NA_character_) {
+  DBI::dbExecute(con, "UPDATE myc_attributes SET expired_at = ? WHERE attribute_id = ?", params = list(now, args$fact_id))
   DBI::dbExecute(con, "UPDATE myc_edges SET expired_at = ?, invalidated_by = coalesce(?, invalidated_by) WHERE edge_id = ?",
     params = list(now, by, args$fact_id))
   list()
@@ -299,6 +310,7 @@ apply_merge <- function(con, args, now) {
   DBI::dbExecute(con, paste("INSERT INTO myc_aliases SELECT alias, alias_norm, ?, episode_id, method, score
     FROM myc_aliases WHERE entity_id IN", gone, "ON CONFLICT DO NOTHING"), params = list(keep))
   DBI::dbExecute(con, paste("DELETE FROM myc_aliases WHERE entity_id IN", gone))
+  DBI::dbExecute(con, paste("UPDATE myc_attributes SET entity_id = ? WHERE entity_id IN", gone), params = list(keep))
   DBI::dbExecute(con, paste("UPDATE myc_entities SET merged_into = ?, updated_at = ? WHERE entity_id IN", gone), params = list(keep, now))
   list()
 }
@@ -316,12 +328,14 @@ apply_split <- function(g, args, vec, now) {
   con <- g@con
   edges <- split_edges(g, args)
   id <- new_id("ent")
-  DBI::dbExecute(con, "INSERT INTO myc_entities SELECT ?, type, ?, ?, NULL, NULL, NULL, ?, ? FROM myc_entities WHERE entity_id = ?",
+  DBI::dbExecute(con, "INSERT INTO myc_entities SELECT ?, type, ?, ?, NULL, NULL, ?, ? FROM myc_entities WHERE entity_id = ?",
     params = list(id, args$new_name, norm_name(args$new_name), now, now, args$entity_id))
   if (!is.null(vec$name)) write_embedding(con, "entity", id, args$new_name, vec$name)
   DBI::dbExecute(con, paste("UPDATE myc_edges SET from_id = ? WHERE edge_id IN", sql_ids(con, edges$from)), params = list(id))
   DBI::dbExecute(con, paste("UPDATE myc_edges SET to_id = ? WHERE edge_id IN", sql_ids(con, edges$to)), params = list(id))
   DBI::dbExecute(con, paste("UPDATE myc_aliases SET entity_id = ?, method = 'human' WHERE entity_id = ? AND alias_norm IN",
+    sql_ids(con, norm_name(as.character(unlist(args$mentions))))), params = list(id, args$entity_id))
+  DBI::dbExecute(con, paste("UPDATE myc_attributes SET entity_id = ? WHERE entity_id = ? AND trim(regexp_replace(lower(mention), '\\s+', ' ', 'g')) IN",
     sql_ids(con, norm_name(as.character(unlist(args$mentions))))), params = list(id, args$entity_id))
   list(entities = id)
 }

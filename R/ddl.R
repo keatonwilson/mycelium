@@ -11,8 +11,12 @@ ddl_v1 <- c(
   "CREATE INDEX myc_episodes_hash ON myc_episodes (content_hash)",
   "CREATE TABLE myc_entities (
     entity_id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL, name_norm TEXT NOT NULL,
-    summary TEXT, attributes JSON, merged_into TEXT,
+    summary TEXT, merged_into TEXT,
     created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL)",
+  "CREATE TABLE myc_attributes (
+    attribute_id TEXT PRIMARY KEY, entity_id TEXT NOT NULL, mention TEXT NOT NULL, key TEXT NOT NULL,
+    value JSON NOT NULL, episode_id TEXT NOT NULL, source_tier TEXT NOT NULL,
+    valid_from TIMESTAMP NOT NULL, recorded_at TIMESTAMP NOT NULL, expired_at TIMESTAMP)",
   "CREATE TABLE myc_aliases (
     alias TEXT NOT NULL, alias_norm TEXT NOT NULL, entity_id TEXT NOT NULL,
     episode_id TEXT NOT NULL, method TEXT NOT NULL, score DOUBLE,

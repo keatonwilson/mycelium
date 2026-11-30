@@ -173,14 +173,12 @@ write_episode <- function(con, ep) {
 
 write_entity <- function(con, e, ep, now) {
   if (e$method == "new") {
-    DBI::dbExecute(con, "INSERT INTO myc_entities VALUES (?, ?, ?, ?, NULL, ?, NULL, ?, ?)",
-      params = list(e$entity_id, e$type, e$name, e$norm, e$attributes, now, now))
+    DBI::dbExecute(con, "INSERT INTO myc_entities VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)",
+      params = list(e$entity_id, e$type, e$name, e$norm, now, now))
     if (!is.null(e$vec[[1]])) write_embedding(con, "entity", e$entity_id, e$name, e$vec[[1]])
-  } else if (!is.na(e$attributes)) {
-    old <- DBI::dbGetQuery(con, "SELECT attributes FROM myc_entities WHERE entity_id = ?", params = list(e$entity_id))$attributes
-    merged <- utils::modifyList(if (is.na(old)) list() else from_json(old), from_json(e$attributes))
-    DBI::dbExecute(con, "UPDATE myc_entities SET attributes = ?, updated_at = ? WHERE entity_id = ?",
-      params = list(to_json(merged), now, e$entity_id))
+  }
+  if (!is.na(e$attributes)) {
+    purrr::iwalk(from_json(e$attributes), \(value, key) write_claim(con, e, key, to_json(value), ep, now))
   }
   DBI::dbExecute(con, "INSERT INTO myc_aliases VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
     params = list(e$name, e$norm, e$entity_id, ep$episode_id, e$method, e$score))
@@ -206,7 +204,11 @@ write_fact <- function(con, f, decision, ep, now) {
   write_support(con, id, f, ep)
   purrr::walk(decision$close_old, \(old) close_edge(con, old, f$valid_from, id, now))
   purrr::walk(decision$contest, function(old) {
-    DBI::dbExecute(con, "UPDATE myc_edges SET contested = TRUE WHERE edge_id = ?", params = list(old))
+    # A less trusted claim is flagged and queued, and never changes a more trusted one.
+    old_tier <- DBI::dbGetQuery(con, "SELECT source_tier FROM myc_edges WHERE edge_id = ?", params = list(old))$source_tier
+    if (tier_rank(old_tier) <= tier_rank(ep$source_type)) {
+      DBI::dbExecute(con, "UPDATE myc_edges SET contested = TRUE WHERE edge_id = ?", params = list(old))
+    }
     write_action(con, "supersede", "edge", c(id, old), list(new = id, old = old), ep$actor,
       "Contradicts a fact it isn't trusted enough, or recent enough, to replace.", "proposed")
   })

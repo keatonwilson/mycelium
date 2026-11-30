@@ -66,8 +66,8 @@ anything beyond it becomes a proposal.
 }
 \details{
 \itemize{
-\item \code{myc_confirm()} marks a fact human-verified. An agent's confirmation is only logged.
-\item \code{myc_retract()} says a fact was never true. It disappears from every \code{as_of}, but
+\item \code{myc_confirm()} marks a fact or an attribute claim human-verified. An agent's confirmation is only logged.
+\item \code{myc_retract()} says a fact or an attribute claim was never true. It disappears from every \code{as_of}, but
 stays in \code{\link[=myc_history]{myc_history()}}.
 \item \code{myc_correct()} retracts a fact and records its replacement.
 \item \code{myc_merge()} combines entities; the first id survives.
