@@ -50,3 +50,18 @@ edge_rows <- function(g, ids = NULL, as_of = Sys.time(), include_superseded = FA
     if (length(where)) paste("WHERE", paste(where, collapse = " AND ")),
     "ORDER BY e.valid_from, e.recorded_at, e.edge_id"), params = list(at)))
 }
+
+#' Convert a graph to tidygraph
+#'
+#' @param x A [myc_graph()].
+#' @param as_of See [myc_edges()].
+#' @param ... Ignored.
+#' @returns A `tbl_graph` with entities as nodes and facts as edges.
+#' @exportS3Method tidygraph::as_tbl_graph
+#' @name as_tbl_graph.myc_graph
+`as_tbl_graph.mycelium::myc_graph` <- function(x, as_of = Sys.time(), ...) {
+  nodes <- myc_entities(x)
+  edges <- myc_edges(x, as_of)
+  edges <- dplyr::mutate(edges, from = match(.data$from_id, nodes$entity_id), to = match(.data$to_id, nodes$entity_id))
+  tidygraph::tbl_graph(nodes, edges, directed = TRUE)
+}
