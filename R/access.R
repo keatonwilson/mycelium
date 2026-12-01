@@ -34,9 +34,10 @@ myc_edges <- function(g, as_of = Sys.time()) edge_rows(g, as_of = as_of)
 # Whether an episode is trusted enough to stand behind a fact: at least the fact's own
 # tier. Agents restating a document fact must not ground it or keep it alive.
 sql_vouches <- function(p, e) {
-  rank <- function(col) paste0("CASE ", col, " WHEN 'agent' THEN 1 WHEN 'user' THEN 2 ELSE 3 END")
-  paste0("(", rank(paste0(p, ".source_type")), ") >= (", rank(paste0(e, ".source_tier")), ")")
+  paste(sql_rank(paste0(p, ".source_type")), ">=", sql_rank(paste0(e, ".source_tier")))
 }
+
+sql_rank <- function(col) paste0("(CASE ", col, " WHEN 'agent' THEN 1 WHEN 'user' THEN 2 ELSE 3 END)")
 
 # Status is computed for the requested time rather than stored, so it can't go stale.
 edge_rows <- function(g, ids = NULL, as_of = Sys.time(), include_superseded = FALSE) {

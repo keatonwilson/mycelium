@@ -193,8 +193,8 @@ apply_action <- function(g, action, args, actor, reason, proposal = NULL) {
       confirm = apply_confirm(con, args, actor),
       retract = apply_retract(con, args, now),
       correct = apply_correct(g, args, actor, vec, now),
-      merge = apply_merge(con, args, now),
-      split = apply_split(g, args, vec, now),
+      merge = apply_merge(con, args, actor, now),
+      split = apply_split(g, args, actor, vec, now),
       supersede = apply_supersede(con, args, proposal, now),
       annotate = list()
     )
@@ -271,7 +271,7 @@ apply_correct <- function(g, args, actor, vec, now) {
   con <- g@con
   old <- DBI::dbGetQuery(con, "SELECT * FROM myc_edges WHERE edge_id = ?", params = list(args$fact_id))
   names_of <- function(id) DBI::dbGetQuery(con, "SELECT name FROM myc_entities WHERE entity_id = ?", params = list(id))$name
-  ep <- new_episode(g, "text", args$new_fact, "curation", "user", actor, now, "supplied")
+  ep <- new_episode(g, "text", args$new_fact, "curation", if (is_human(actor)) "user" else "agent", actor, now, "supplied")
   write_episode(con, ep)
   created <- list(episodes = ep$episode_id)
   to_id <- old$to_id
@@ -286,7 +286,7 @@ apply_correct <- function(g, args, actor, vec, now) {
       created$entities <- to_id
       write_entity(con, tibble(type = type[[1]], name = args$to, norm = norm_name(args$to), attributes = NA_character_,
         entity_id = to_id, method = "new", score = NA_real_, vec = list(vec$to)), ep, now)
-      DBI::dbExecute(con, "UPDATE myc_aliases SET method = 'human' WHERE entity_id = ?", params = list(to_id))
+      if (is_human(actor)) DBI::dbExecute(con, "UPDATE myc_aliases SET method = 'human' WHERE entity_id = ?", params = list(to_id))
     }
   }
   id <- new_id("edg")
@@ -301,14 +301,14 @@ apply_correct <- function(g, args, actor, vec, now) {
   created
 }
 
-apply_merge <- function(con, args, now) {
+apply_merge <- function(con, args, actor, now) {
   ids <- as.character(unlist(args$entity_ids))
   keep <- ids[[1]]
   gone <- sql_ids(con, ids[-1])
   DBI::dbExecute(con, paste("UPDATE myc_edges SET from_id = ? WHERE from_id IN", gone), params = list(keep))
   DBI::dbExecute(con, paste("UPDATE myc_edges SET to_id = ? WHERE to_id IN", gone), params = list(keep))
-  DBI::dbExecute(con, paste("INSERT INTO myc_aliases SELECT alias, alias_norm, ?, episode_id, method, score
-    FROM myc_aliases WHERE entity_id IN", gone, "ON CONFLICT DO NOTHING"), params = list(keep))
+  DBI::dbExecute(con, paste("INSERT INTO myc_aliases SELECT alias, alias_norm, ?, episode_id, CASE WHEN ? THEN 'human' ELSE method END, score
+    FROM myc_aliases WHERE entity_id IN", gone, "ON CONFLICT DO NOTHING"), params = list(keep, is_human(actor)))
   DBI::dbExecute(con, paste("DELETE FROM myc_aliases WHERE entity_id IN", gone))
   DBI::dbExecute(con, paste("UPDATE myc_attributes SET entity_id = ? WHERE entity_id IN", gone), params = list(keep))
   DBI::dbExecute(con, paste("UPDATE myc_entities SET merged_into = ?, updated_at = ? WHERE entity_id IN", gone), params = list(keep, now))
@@ -324,7 +324,7 @@ split_edges <- function(g, args) {
   list(from = from, to = to, all = unique(c(from, to)))
 }
 
-apply_split <- function(g, args, vec, now) {
+apply_split <- function(g, args, actor, vec, now) {
   con <- g@con
   edges <- split_edges(g, args)
   id <- new_id("ent")
@@ -333,8 +333,11 @@ apply_split <- function(g, args, vec, now) {
   if (!is.null(vec$name)) write_embedding(con, "entity", id, args$new_name, vec$name)
   DBI::dbExecute(con, paste("UPDATE myc_edges SET from_id = ? WHERE edge_id IN", sql_ids(con, edges$from)), params = list(id))
   DBI::dbExecute(con, paste("UPDATE myc_edges SET to_id = ? WHERE edge_id IN", sql_ids(con, edges$to)), params = list(id))
-  DBI::dbExecute(con, paste("UPDATE myc_aliases SET entity_id = ?, method = 'human' WHERE entity_id = ? AND alias_norm IN",
-    sql_ids(con, norm_name(as.character(unlist(args$mentions))))), params = list(id, args$entity_id))
+  DBI::dbExecute(con, paste("UPDATE myc_aliases SET entity_id = ?, method = CASE WHEN ? THEN 'human' ELSE method END WHERE entity_id = ? AND alias_norm IN",
+    sql_ids(con, norm_name(as.character(unlist(args$mentions))))), params = list(id, is_human(actor), args$entity_id))
+  # The chosen name may not be one of the mentions, and only aliases carry trust.
+  DBI::dbExecute(con, "INSERT INTO myc_aliases VALUES (?, ?, ?, 'curation', ?, NULL) ON CONFLICT DO NOTHING",
+    params = list(args$new_name, norm_name(args$new_name), id, if (is_human(actor)) "human" else "new"))
   DBI::dbExecute(con, paste("UPDATE myc_attributes SET entity_id = ? WHERE entity_id = ? AND trim(regexp_replace(lower(mention), '\\s+', ' ', 'g')) IN",
     sql_ids(con, norm_name(as.character(unlist(args$mentions))))), params = list(id, args$entity_id))
   list(entities = id)

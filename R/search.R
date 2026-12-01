@@ -28,7 +28,7 @@ myc_search <- function(g, query, as_of = Sys.time(), top_k = 10, hops = 1, inclu
       SELECT DISTINCT entity_id FROM myc_aliases a JOIN myc_entities e USING (entity_id)
       WHERE e.merged_into IS NULL AND length(a.alias_norm) >= 3 AND contains(?, a.alias_norm)",
       params = list(norm_name(query)))$entity_id,
-    if (!is.null(vec)) entity_rows(g, vector_search(g, "entity", vec[1, ], 3)$object_id)$entity_id
+    if (!is.null(vec)) vector_search(g, "entity", vec[1, ], 3, "agent")$object_id
   )
   graph <- if (hops > 0) neighborhood(g, seeds, hops, as_of)$edge_id else character()
 

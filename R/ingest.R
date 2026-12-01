@@ -127,7 +127,7 @@ ingest_episode <- function(g, ep, raw) {
 plan_episode <- function(g, ep, raw) {
   x <- parse_extraction(raw, g@schema, ep$content, ep$episode_time)
   if (nrow(x$entities) == 0) return(list(entities = x$entities, facts = x$facts, decisions = list()))
-  entities <- resolve_entities(g, x$entities, ep$content)
+  entities <- resolve_entities(g, x$entities, ep$content, ep$source_type)
   facts <- x$facts
   id_of <- function(type, name) entities$entity_id[match(paste(type, norm_name(name)), paste(entities$type, entities$norm))]
   facts$from_id <- id_of(facts$from_type, facts$from)
@@ -182,6 +182,12 @@ write_entity <- function(con, e, ep, now) {
   }
   DBI::dbExecute(con, "INSERT INTO myc_aliases VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
     params = list(e$name, e$norm, e$entity_id, ep$episode_id, e$method, e$score))
+  if ("proposed" %in% names(e) && !is.na(e$proposed)) {
+    into <- DBI::dbGetQuery(con, "SELECT name FROM myc_entities WHERE entity_id = ?", params = list(e$proposed))$name
+    ids <- c(e$proposed, e$entity_id)
+    write_action(con, "merge", "entity", ids, list(args = list(entity_ids = as.list(ids))), ep$actor,
+      paste0(e$name, " -> ", into, " (", e$proposed_by, ")"), "proposed")
+  }
 }
 
 write_fact <- function(con, f, decision, ep, now) {

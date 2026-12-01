@@ -57,10 +57,13 @@ sql_vector <- function(x) {
 }
 
 # shortcut: linear scan over embeddings, add an HNSW index past ~100k facts
-vector_search <- function(g, type, vec, k) {
+# With `tier`, entities without a name that tier trusts are left out before the limit.
+vector_search <- function(g, type, vec, k, tier = NULL) {
   as_tibble(DBI::dbGetQuery(g@con, paste0(
     "SELECT object_id, list_cosine_similarity(embedding, ", sql_vector(vec), ") AS score
-     FROM myc_embeddings WHERE object_type = ? ORDER BY score DESC, object_id LIMIT ?"
+     FROM myc_embeddings WHERE object_type = ? ",
+    if (!is.null(tier)) paste("AND object_id IN (SELECT a.entity_id FROM myc_aliases a JOIN myc_entities e USING (entity_id) WHERE e.merged_into IS NULL AND", sql_trusted(tier), ")"),
+    " ORDER BY score DESC, object_id LIMIT ?"
   ), params = list(type, as.integer(k))))
 }
 
@@ -71,11 +74,11 @@ write_embedding <- function(con, type, id, text, vec) {
   ), params = list(type, id, hash(text)))
 }
 
-name_candidates <- function(g, type, name, k) {
-  as_tibble(DBI::dbGetQuery(g@con, "
+name_candidates <- function(g, type, name, k, tier) {
+  as_tibble(DBI::dbGetQuery(g@con, paste("
     SELECT e.entity_id AS object_id, max(jaro_winkler_similarity(a.alias_norm, ?)) AS score
     FROM myc_entities e JOIN myc_aliases a USING (entity_id)
-    WHERE e.type = ? AND e.merged_into IS NULL GROUP BY ALL ORDER BY score DESC, object_id LIMIT ?",
+    WHERE e.type = ? AND e.merged_into IS NULL AND", sql_trusted(tier), "GROUP BY ALL ORDER BY score DESC, object_id LIMIT ?"),
     params = list(norm_name(name), type, as.integer(k))))
 }
 

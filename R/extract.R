@@ -28,20 +28,19 @@ extraction_prompt <- function(g, ep) {
   render_prompt("extract",
     text = ep$content, context = ep$context %|% "", source = ep$source,
     time = format(ep$episode_time, "%Y-%m-%d"), schema = schema_text(g@schema),
-    known = paste(known_names(g, ep$content), collapse = "\n")
+    known = paste(known_names(g, ep$content, ep$source_type), collapse = "\n")
   )
 }
 
-known_names <- function(g, text, limit = 50) {
-  x <- DBI::dbGetQuery(g@con, "
-    SELECT DISTINCT e.name, e.type FROM myc_entities e JOIN myc_aliases a USING (entity_id)
-    WHERE e.merged_into IS NULL AND contains(?, a.alias_norm) LIMIT ?",
-    params = list(norm_name(text), limit))
+known_names <- function(g, text, tier, limit = 50) {
+  ids <- DBI::dbGetQuery(g@con, paste("
+    SELECT DISTINCT e.entity_id FROM myc_entities e JOIN myc_aliases a USING (entity_id)
+    WHERE e.merged_into IS NULL AND contains(?, a.alias_norm)
+      AND", sql_trusted(tier), "ORDER BY e.entity_id LIMIT ?"), params = list(norm_name(text), limit))$entity_id
   if (!is.null(store_embed(g@store))) {
-    near <- vector_search(g, "entity", embed_text(g, text), 10)
-    x <- rbind(x, entity_rows(g, near$object_id)[c("name", "type")])
+    ids <- c(ids, vector_search(g, "entity", embed_text(g, text), 10, tier)$object_id)
   }
-  x <- unique(x)
+  x <- unique(trusted_names(g, tier, ids)[c("name", "type")])
   if (nrow(x) == 0) return("(none)")
   paste0(x$name, " (", x$type, ")")
 }
