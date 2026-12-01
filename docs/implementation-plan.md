@@ -11,7 +11,7 @@ Package location: `~/Projects/mycelium`, remote `keatonwilson/mycelium` (public)
 ### Decided with Keaton while planning
 
 1. **Authority:** a fact auto-supersedes only facts of equal or lower tier (`human_verified > document > user > agent`). **Revised 2026-11-30:** a lower-tier claim is recorded, flagged and queued, and never changes the status of a higher-tier one. Same-tier, same-date conflicts flag both.
-2. **Grounding:** extraction returns a verbatim quote, and code checks that it occurs in the source. Ungrounded facts stay in the graph but aren't exported to commons by default.
+2. **Grounding:** extraction returns a verbatim quote, and code checks that it occurs in the source. Ungrounded facts stay in the graph but aren't exported to commons until a person confirms them.
 3. **Storage:** the graph defaults to a separate file, `<store>.mycelium.duckdb`. Co-location is opt-in.
 
 Sources were read 2026-11-30. Nothing was installed or run in R. SQL marked "tested" ran in in-memory DuckDB 2.0.0.
@@ -46,8 +46,8 @@ commons PR #414 is merged: `agent(client, commons(data_sources, semantic_layer, 
 | 6 | "Bi-temporal" lacks the second half: nothing records when we learned that a fact ended | Add `closed_at` and `expired_at`. Columns only; no `known_at` argument in v0.1. |
 | 7 | `chunk_ref` as the ledger: `ragnar_store_update()` deletes and re-appends every chunk of a changed document, so ids change and everything is re-extracted | Ledger key = hash of origin + context + text. `chunk_id` is kept only as a lookup hint. |
 | 8 | `support_count` counts episodes, but ragnar chunks overlap, so one sentence can count twice | Drop the column. Compute `COUNT(DISTINCT source)` over live support. |
-| 9 | commons matches quotes against the **whole file** and ignores headings, so a fact in a "Superseded" section can still be Cited | Superseded facts are omitted by default. `include_superseded = TRUE` writes them, with a documented warning. |
-| 10 | A snapshot date in the header changes the file on every render, which rebuilds commons' content-addressed index | The header shows the date of the newest change among that file's facts. Unchanged facts give byte-identical files. |
+| 9 | commons matches quotes against the **whole file** and ignores headings, and `fact` is written by a model, so "Cited" could rest on our own paraphrase | Export a fact's sentence only once a person has confirmed it. Otherwise export the whole source sentence its evidence comes from. Superseded facts are never exported |
+| 10 | A snapshot date in the header changes the file on every render, which rebuilds commons' content-addressed index | No render date. Unchanged facts give byte-identical files. |
 | 11 | Curation has propose, but no verb to approve, reject or undo | Add `myc_decide()` and `myc_undo()` |
 | 12 | Nothing records which mention resolved to which entity, so `myc_split()` can't work | `from_mention` / `to_mention` on edge support; `method` and `score` on aliases (this is also the merge log) |
 | 13 | `in_parallel()` for extraction: ellmer chats and DB connections don't belong in mirai workers | `ellmer::parallel_chat_structured(on_error = "continue")`, which is already concurrent |
@@ -220,7 +220,7 @@ CREATE TABLE myc_embeddings (
 
 1. **Extract.** The type is built from the schema: one array per entity type, one array per relation with `from`, `to`, `fact`, `evidence`, optional `valid_from` / `valid_to`. Source text is delimited and marked as data, not instructions. Reject relations whose endpoint types break the schema.
 2. **Ground.** `grounded = evidence occurs in content` after collapsing whitespace and normalizing quotes and dashes, minimum 10 characters.
-3. **Resolve.** Within the same type only: exact name → alias → embedding. At or above `0.92` merge; `0.75` to `0.92` LLM yes/no; below `0.75` new entity. Names under 6 characters with one token never auto-merge on embedding (Graphiti's guard). Thresholds are starting points, tuned in M9.
+3. **Resolve.** Within the same type only: exact name → alias → embedding. At or above `0.92` merge; `0.75` to `0.92` LLM yes/no; below `0.75` new entity. Names under 6 characters with one token never auto-merge on embedding (Graphiti's guard). Thresholds are starting points, tuned in M9. Episodes resolve against names they trust first: set by a person, or from a source of at least the same tier. An exact match on a less trusted name comes last. An agent's embedding or LLM match creates a separate entity and proposes the merge; its facts aren't compared with the other entity's, before or after approval.
 4. **Compare** against candidates (#1). An identical normalized fact with the same endpoints adds support with no LLM call.
 5. **Outcome**, a pure function of (LLM verdict, tiers, dates):
 
@@ -361,10 +361,10 @@ myc_tools(g, write = FALSE, curate = FALSE, agent = "agent")
 myc_register_tools(chat, g, write = FALSE, curate = FALSE, agent = "agent", max_tokens = 1500)
 myc_mcp_server(g, write = FALSE, curate = FALSE, agent = "mcp")   # stretch
 #' Wraps mcptools::mcp_server(myc_tools(...), session_tools = FALSE). Non-interactive only.
-myc_commons_context(g, dir, as_of = Sys.time(), min_source = "document",
-                    grounded_only = TRUE, include_superseded = FALSE)
-#' One Markdown file per entity. Skips contested facts and facts without live support.
-#'   Deletes only stale files it wrote before (tracked by a manifest in `dir`).
+myc_commons_context(g, dir, as_of = Sys.time(), min_source = c("document", "human_verified"))
+#' One Markdown file per entity: confirmed sentences, and whole source sentences for other
+#'   grounded document facts. Skips contested facts and facts without a live document.
+#'   Deletes only files it wrote before (tracked by a manifest in `dir`).
 #' @return Paths, ready for commons::context_layer(files = ).
 ```
 
@@ -413,7 +413,7 @@ M3 and M4 carry the risk, so spend the iteration time there. If time gets tight,
 2. Run the handoff's API sketch verbatim, with a default read-only `ragnar_store_connect()`, on the fixture corpus with a real cheap model.
 3. Add "Acme paused the Q3 study" as agent memory. Confirm the document fact is contested rather than closed, approve it with `myc_decide()`, then see it closed in `myc_history()`.
 4. Rebuild the ragnar store with `overwrite = TRUE`. Confirm memory and curation survive, then `myc_compile()` again.
-5. Build `commons::context_layer(files = myc_commons_context(g, dir))` and ask a question: a current grounded fact is Cited, and an agent-only fact is not.
+5. Build `commons::context_layer(files = myc_commons_context(g, dir))` and ask a question: a confirmed sentence or a source quote is Cited; an unconfirmed sentence or an agent-only fact is not.
 6. `myc_compile(g)` twice: the second run makes no LLM calls.
 
 ## Risks that remain

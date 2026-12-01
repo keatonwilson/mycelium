@@ -22,6 +22,7 @@ Collate:
     'access.R'
     'attributes.R'
     'backend.R'
+    'commons-adapter.R'
     'curate.R'
     'ddl.R'
     'extract.R'

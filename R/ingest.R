@@ -3,6 +3,10 @@
 #' Extracts facts from one piece of text and writes them to the graph now. Makes
 #' several model calls, so it takes a few seconds.
 #'
+#' When an agent's text names something similar to a known entity, a separate entity is
+#' created and the merge is proposed in [myc_review_queue()]. Until then its facts aren't
+#' compared with the other entity's, and approving the merge doesn't compare them later.
+#'
 #' @param g A [myc_graph()] with a `chat`.
 #' @param content Text to remember.
 #' @param time When it was true or said. A date means the start of that day, UTC.

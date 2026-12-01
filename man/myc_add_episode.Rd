@@ -37,3 +37,8 @@ Invisibly, counts of what changed.
 Extracts facts from one piece of text and writes them to the graph now. Makes
 several model calls, so it takes a few seconds.
 }
+\details{
+When an agent's text names something similar to a known entity, a separate entity is
+created and the merge is proposed in \code{\link[=myc_review_queue]{myc_review_queue()}}. Until then its facts aren't
+compared with the other entity's, and approving the merge doesn't compare them later.
+}
