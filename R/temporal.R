@@ -31,9 +31,9 @@ candidate_edges <- function(g, relation, from_id, to_id, fact, vec) {
 }
 
 # The episode's own earlier facts, found by the same rules as stored ones.
-prior_facts <- function(prior, tier) {
+prior_facts <- function(prior, tier, index = seq_len(nrow(prior))) {
   tibble(
-    edge_id = paste0("pending:", seq_len(nrow(prior)), recycle0 = TRUE), relation = prior$relation,
+    edge_id = paste0("pending:", index, recycle0 = TRUE), relation = prior$relation,
     from_id = prior$from_id, to_id = prior$to_id, fact = prior$fact, valid_from = prior$valid_from,
     valid_to = prior$valid_to, source_tier = rep(tier, nrow(prior)), contested = rep(FALSE, nrow(prior)),
     expired = rep(FALSE, nrow(prior))
@@ -68,7 +68,8 @@ decide_fact <- function(g, f, tier, prior = prior_facts(f[0, ], tier)) {
   cand <- rbind(prior[related(prior, f), ], cand)
   # A fact that ended before this one starts can't be the same statement: it became true
   # again. A retracted one can: it was never true, whenever it is said.
-  live <- cand$expired | is.na(cand$valid_to) | cand$valid_to > f$valid_from
+  live <- cand$expired | is.na(cand$valid_to) | cand$valid_to > f$valid_from |
+    (cand$valid_to == cand$valid_from & cand$valid_from == f$valid_from)
   same_pair <- cand$from_id == f$from_id & cand$to_id == f$to_id & cand$relation == f$relation
   support <- function(i) {
     i <- i[order(cand$expired[i])][[1]]

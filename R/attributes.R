@@ -9,14 +9,8 @@ write_claim <- function(con, e, key, value, ep, now) {
     ORDER BY valid_from DESC, recorded_at DESC LIMIT 1",
     params = list(e$entity_id, key, ep$source_type, ep$episode_time))$value
   if (identical(previous, value)) return(invisible())
-  # A value a person retracted stays retracted. It is recorded born expired
-  # (expired_at = recorded_at), which is how the review queue finds it.
-  retracted <- DBI::dbGetQuery(con, "SELECT count(*) AS n FROM myc_attributes
-    WHERE entity_id = ? AND key = ? AND value = ?::JSON AND expired_at IS NOT NULL",
-    params = list(e$entity_id, key, value))$n > 0
-  DBI::dbExecute(con, "INSERT INTO myc_attributes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    params = list(new_id("att"), e$entity_id, e$name, key, value, ep$episode_id, ep$source_type, ep$episode_time, now,
-      if (retracted) now else as.POSIXct(NA)))
+  DBI::dbExecute(con, "INSERT INTO myc_attributes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+    params = list(new_id("att"), e$entity_id, e$name, key, value, ep$episode_id, ep$source_type, ep$episode_time, now))
 }
 
 attribute_rows <- function(g, as_of = Sys.time()) {
@@ -26,7 +20,11 @@ attribute_rows <- function(g, as_of = Sys.time()) {
       a.valid_from, a.recorded_at, a.expired_at, p.source, p.actor, p.status AS episode_status
     FROM myc_attributes a JOIN myc_entities e USING (entity_id) LEFT JOIN myc_episodes p USING (episode_id)
     WHERE e.merged_into IS NULL ORDER BY a.entity_id, a.key, a.attribute_id"))
-  live <- is.na(x$expired_at) & x$valid_from <= at
+  # A value a person retracted stays retracted when stated again, until the retraction
+  # is undone. Decided here rather than stored, so undo needs nothing extra.
+  gone <- x[!is.na(x$expired_at), ]
+  x$restated <- is.na(x$expired_at) & paste(x$entity_id, x$key, x$json) %in% paste(gone$entity_id, gone$key, gone$json)
+  live <- is.na(x$expired_at) & !x$restated & x$valid_from <= at
   best <- order(x$entity_id, x$key, !live, -tier_rank(x$source_tier), -as.numeric(x$valid_from),
     -as.numeric(x$recorded_at), x$attribute_id)
   first <- !duplicated(x[best, c("entity_id", "key")])
@@ -34,7 +32,7 @@ attribute_rows <- function(g, as_of = Sys.time()) {
   x$winner[best] <- best[first][cumsum(first)]
   current <- live & x$winner == seq_len(nrow(x))
   x$status <- dplyr::case_when(
-    !is.na(x$expired_at) ~ "retracted", x$valid_from > at ~ "future", current ~ "current",
+    !is.na(x$expired_at) | x$restated ~ "retracted", x$valid_from > at ~ "future", current ~ "current",
     live & is_conflict(x) ~ "conflict", .default = "superseded"
   )
   x

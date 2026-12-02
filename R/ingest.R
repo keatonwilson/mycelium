@@ -149,7 +149,9 @@ plan_episode <- function(g, ep, raw) {
   # Each fact is compared with the episode's earlier facts too, as "pending:<i>".
   decisions <- list()
   for (i in seq_len(nrow(facts))) {
-    decisions[[i]] <- decide_fact(g, facts[i, ], ep$source_type, prior_facts(facts[seq_len(i - 1), ], ep$source_type))
+    # Only facts this episode inserts: one that matched a stored fact is that fact, with its own trust.
+    new <- which(purrr::map_lgl(decisions, \(d) is.null(d$support)))
+    decisions[[i]] <- decide_fact(g, facts[i, ], ep$source_type, prior_facts(facts[new, ], ep$source_type, new))
   }
   list(entities = entities, facts = facts, decisions = decisions)
 }
@@ -225,9 +227,11 @@ write_fact <- function(con, f, decision, ep, now) {
     write_support(con, id, f, ep)
     # A retracted fact stays retracted; the review queue shows it was stated again.
     if (isTRUE(decision$retracted)) return(none)
+    # Read now: an earlier fact in this episode may have changed it since planning.
+    old_tier <- DBI::dbGetQuery(con, "SELECT source_tier FROM myc_edges WHERE edge_id = ?", params = list(id))$source_tier
     rank <- tier_rank(ep$source_type)
-    if (rank >= tier_rank(decision$old_tier) && !is.na(f$valid_to)) close_edge(con, id, f$valid_to, NA_character_, now)
-    if (rank > tier_rank(decision$old_tier)) {
+    if (rank >= tier_rank(old_tier) && !is.na(f$valid_to)) close_edge(con, id, f$valid_to, NA_character_, now)
+    if (rank > tier_rank(old_tier)) {
       DBI::dbExecute(con, "UPDATE myc_edges SET source_tier = ? WHERE edge_id = ?", params = list(ep$source_type, id))
       settle_challenges(con, id, f$valid_from, ep, now)
     }
@@ -237,10 +241,10 @@ write_fact <- function(con, f, decision, ep, now) {
   valid_to <- f$valid_to
   if (!is.null(decision$close_new) && (is.na(valid_to) || decision$close_new < valid_to)) valid_to <- decision$close_new
   contested <- length(decision$contest) > 0
-  DBI::dbExecute(con, "INSERT INTO myc_edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)",
+  DBI::dbExecute(con, "INSERT INTO myc_edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)",
     params = list(id, f$relation, f$from_id, f$to_id, f$fact, f$attributes, f$valid_from, valid_to, now,
       if (is.na(valid_to)) as.POSIXct(NA) else now, decision$closed_by %||% NA_character_,
-      ep$episode_id, ep$source_type, contested))
+      ep$episode_id, ep$source_type, contested, f$valid_to))
   if (!is.null(f$vec[[1]])) write_embedding(con, "edge", id, f$fact, f$vec[[1]])
   write_support(con, id, f, ep)
   purrr::walk(decision$close_old, \(old) close_edge(con, old, f$valid_from, id, now))
@@ -270,10 +274,11 @@ settle_challenges <- function(con, id, from, ep, now) {
   purrr::walk(seq_len(nrow(props)), function(i) {
     old <- DBI::dbGetQuery(con, "SELECT * FROM myc_edges WHERE edge_id = ?", params = list(props$old[[i]]))
     if (nrow(old) == 0 || !is.na(old$expired_at)) return()
-    outcome <- edge_outcome(ep$source_type, old$source_tier, from, old$valid_from, NA, old$valid_to)
+    new_to <- DBI::dbGetQuery(con, "SELECT valid_to FROM myc_edges WHERE edge_id = ?", params = list(id))$valid_to
+    outcome <- edge_outcome(ep$source_type, old$source_tier, from, old$valid_from, new_to, old$valid_to)
+    # When the trusted source is older news, the challenger's own dates are in doubt: leave it to a person.
     if (outcome == "close_old") close_edge(con, old$edge_id, from, id, now)
-    if (outcome == "close_new") close_edge(con, id, old$valid_from, old$edge_id, now)
-    if (outcome %in% c("close_old", "close_new", "none")) {
+    if (outcome %in% c("close_old", "none")) {
       decide_log(con, props$action_id[[i]], "applied", ep$actor, "A more trusted source agreed with the challenger.", now)
       clear_contest(con, c(id, old$edge_id), props$action_id[[i]])
     }
@@ -290,10 +295,10 @@ write_support <- function(con, edge_id, f, ep) {
     params = list(edge_id, ep$episode_id, f$evidence, f$grounded, f$from, f$to))
 }
 
-# Only ever shortens a fact: a later or repeated close never extends one that already ended.
+# Only ever shortens a fact, and never to before it starts.
 close_edge <- function(con, id, at, by, now) {
   DBI::dbExecute(con, "UPDATE myc_edges SET valid_to = $1, closed_at = $2, invalidated_by = $3
-    WHERE edge_id = $4 AND (valid_to IS NULL OR valid_to > $1)", params = list(at, now, by, id))
+    WHERE edge_id = $4 AND (valid_to IS NULL OR valid_to > $1) AND valid_from <= $1", params = list(at, now, by, id))
 }
 
 write_action <- function(con, action, target_type, ids, payload, actor, reason, state) {

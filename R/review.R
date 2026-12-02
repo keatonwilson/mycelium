@@ -48,8 +48,7 @@ sql_noted <- function(id, since) {
 attribute_issues <- function(g) {
   x <- attribute_rows(g)
   gone <- x[x$status == "current" & x$episode_status %in% "orphaned" & x$source_tier != "human_verified", ]
-  # Born retracted: a value a person retracted, stated again.
-  again <- x[!is.na(x$expired_at) & x$expired_at == x$recorded_at, ]
+  again <- x[x$restated, ]
   noted <- DBI::dbGetQuery(g@con, "SELECT target_ids::VARCHAR AS t FROM myc_curation_log
     WHERE action = 'annotate' AND state = 'applied' AND actor LIKE 'human:%'")$t
   again <- again[!purrr::map_lgl(again$attribute_id, \(id) any(grepl(id, noted, fixed = TRUE))), ]

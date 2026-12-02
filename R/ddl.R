@@ -26,7 +26,8 @@ ddl_v1 <- c(
     fact TEXT NOT NULL, attributes JSON, valid_from TIMESTAMP NOT NULL, valid_to TIMESTAMP,
     recorded_at TIMESTAMP NOT NULL, closed_at TIMESTAMP, expired_at TIMESTAMP,
     invalidated_by TEXT, episode_id TEXT NOT NULL, source_tier TEXT NOT NULL,
-    contested BOOLEAN NOT NULL DEFAULT FALSE)",
+    contested BOOLEAN NOT NULL DEFAULT FALSE,
+    own_valid_to TIMESTAMP)",
   "CREATE TABLE myc_edge_support (
     edge_id TEXT NOT NULL, episode_id TEXT NOT NULL, evidence TEXT, grounded BOOLEAN NOT NULL,
     from_mention TEXT NOT NULL, to_mention TEXT NOT NULL, PRIMARY KEY (edge_id, episode_id))",

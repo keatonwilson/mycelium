@@ -142,14 +142,14 @@ targets_of <- function(action, args) {
 check_targets <- function(g, action, args, call = caller_env()) {
   target <- targets_of(action, args)
   if (length(target$ids) == 0) myc_abort("No target given.", "target", call = call)
+  # Notes may go on retracted facts and values, which is how a restatement is dismissed.
+  open <- if (action == "annotate") "TRUE" else "expired_at IS NULL"
   live <- if (target$type == "attribute") {
-    DBI::dbGetQuery(g@con, paste("SELECT attribute_id AS id, key AS type FROM myc_attributes WHERE expired_at IS NULL AND attribute_id IN", sql_ids(g@con, target$ids)))
+    DBI::dbGetQuery(g@con, paste("SELECT attribute_id AS id, key AS type FROM myc_attributes WHERE", open, "AND attribute_id IN", sql_ids(g@con, target$ids)))
   } else if (target$type == "entity") {
     DBI::dbGetQuery(g@con, paste("SELECT entity_id AS id, type FROM myc_entities WHERE merged_into IS NULL AND entity_id IN", sql_ids(g@con, target$ids)))
   } else {
-    # Notes may go on retracted facts, which is how a restatement is dismissed.
-    live <- if (action == "annotate") "TRUE" else "expired_at IS NULL"
-    DBI::dbGetQuery(g@con, paste("SELECT edge_id AS id, relation AS type FROM myc_edges WHERE", live, "AND edge_id IN", sql_ids(g@con, target$ids)))
+    DBI::dbGetQuery(g@con, paste("SELECT edge_id AS id, relation AS type FROM myc_edges WHERE", open, "AND edge_id IN", sql_ids(g@con, target$ids)))
   }
   missing <- setdiff(target$ids, live$id)
   if (length(missing) > 0) {
@@ -244,7 +244,9 @@ retract_plan <- function(con, ids) {
   rivals <- DBI::dbGetQuery(con, paste("SELECT c.edge_id AS reopened, r.edge_id AS rival FROM myc_edges c JOIN myc_edges r
     ON r.relation = c.relation AND r.from_id = c.from_id AND r.edge_id <> c.edge_id
     WHERE c.edge_id IN", sql_ids(con, closed$edge_id), "AND r.edge_id NOT IN", ids, "AND r.expired_at IS NULL
-      AND r.valid_from > c.valid_from ORDER BY c.edge_id, r.valid_from, r.edge_id"))
+      AND r.valid_from > c.valid_from AND (c.own_valid_to IS NULL OR r.valid_from < c.own_valid_to)
+    QUALIFY row_number() OVER (PARTITION BY c.edge_id ORDER BY r.valid_from, r.edge_id) = 1
+    ORDER BY c.edge_id"))
   props <- DBI::dbGetQuery(con, paste("SELECT action_id, json_extract_string(payload, '$.new') AS new,
     json_extract_string(payload, '$.old') AS old FROM myc_curation_log WHERE action = 'supersede' AND state = 'proposed'
     AND (json_extract_string(payload, '$.new') IN", ids, "OR json_extract_string(payload, '$.old') IN", ids, ")"))
@@ -270,7 +272,9 @@ scope_tables <- function(con, scope) {
 capture <- function(con, scope, hashable = FALSE) {
   scope$actions <- scope$actions %||% character()
   where <- scope_tables(con, scope)
-  if (hashable) where$myc_embeddings <- NULL
+  # The log isn't hashed: decisions on proposals are themselves logged and undoable,
+  # and their effects show up in the hashed tables.
+  if (hashable) where$myc_embeddings <- where$myc_curation_log <- NULL
   purrr::imap(where, \(w, t) as.list(rows_to_json(con, t, w)))
 }
 
@@ -302,7 +306,7 @@ apply_retract <- function(con, args, now, by = NA_character_, actor) {
   if (!is.na(by)) {
     DBI::dbExecute(con, "UPDATE myc_edges SET invalidated_by = ? WHERE invalidated_by = ? AND edge_id <> ?", params = list(by, id, by))
   } else {
-    DBI::dbExecute(con, paste("UPDATE myc_edges SET valid_to = NULL, closed_at = NULL, invalidated_by = NULL WHERE edge_id IN",
+    DBI::dbExecute(con, paste("UPDATE myc_edges SET valid_to = own_valid_to, closed_at = NULL, invalidated_by = NULL WHERE edge_id IN",
       sql_ids(con, fx$closed$edge_id)))
     created <- purrr::map_chr(seq_len(nrow(fx$rivals)), function(i) {
       contest(con, fx$rivals$rival[[i]], fx$rivals$reopened[[i]], actor,
@@ -338,8 +342,8 @@ apply_correct <- function(g, args, actor, vec, now) {
   created$edges <- id
   tier <- if (is_human(actor)) "human_verified" else "agent"
   from <- if (is.null(args$valid_from)) old$valid_from else as_utc(args$valid_from)
-  DBI::dbExecute(con, "INSERT INTO myc_edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, FALSE)",
-    params = list(id, old$relation, old$from_id, to_id, args$new_fact, old$attributes, from, old$valid_to, now, ep$episode_id, tier))
+  DBI::dbExecute(con, "INSERT INTO myc_edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, FALSE, ?)",
+    params = list(id, old$relation, old$from_id, to_id, args$new_fact, old$attributes, from, old$valid_to, now, ep$episode_id, tier, old$own_valid_to))
   if (!is.null(vec$fact)) write_embedding(con, "edge", id, args$new_fact, vec$fact)
   write_support(con, id, list(evidence = NA_character_, grounded = FALSE, from = names_of(old$from_id), to = names_of(to_id)), ep)
   apply_retract(con, args, now, by = id, actor = actor)
