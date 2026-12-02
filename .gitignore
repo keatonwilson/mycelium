@@ -5,3 +5,4 @@
 *.duckdb.wal
 tests/testthat/_problems/
 tests/testthat/testthat-problems.rds
+.Renviron
