@@ -14,7 +14,7 @@ myc_search(
   include_superseded = FALSE
 )
 
-myc_context(x, max_tokens = 1500)
+myc_context(x, max_tokens = 1500, keep = c("first", "last"))
 }
 \arguments{
 \item{g}{A \code{\link[=myc_graph]{myc_graph()}}.}
@@ -32,6 +32,9 @@ myc_context(x, max_tokens = 1500)
 \item{x}{Facts from \code{myc_search()} or \code{myc_neighbors()}.}
 
 \item{max_tokens}{Rough size limit, at four characters per token.}
+
+\item{keep}{Which facts to keep when they don't all fit: the \code{"first"} or the \code{"last"}.
+The text says how many were left out.}
 }
 \value{
 \code{myc_search()} returns a tibble of facts. \code{myc_context()} returns a string

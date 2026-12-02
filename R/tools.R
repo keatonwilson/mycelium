@@ -17,9 +17,9 @@
 #' @export
 myc_tools <- function(g, write = FALSE, curate = FALSE, agent = "agent", max_tokens = 1500) {
   actor <- myc_actor(paste0("agent:", agent))
-  show <- function(x) {
+  show <- function(x, keep = "first") {
     if (curate && nrow(x) > 0) x$fact <- paste0("(", x$edge_id, ") ", x$fact)
-    myc_context(x, max_tokens)
+    myc_context(x, max_tokens, keep)
   }
   id_arg <- ellmer::type_string("A fact id such as edg_0123, from search results")
   why <- ellmer::type_string("Why this change is right")
@@ -45,9 +45,9 @@ myc_tools <- function(g, write = FALSE, curate = FALSE, agent = "agent", max_tok
         annotations = read
       ),
       ellmer::tool(
-        function(entity) show(myc_history(g, entity)),
+        function(entity) show(myc_history(g, entity), keep = "last"),
         name = "myc_history",
-        description = "Everything ever recorded about one entity, oldest first, including facts that ended or were retracted.",
+        description = "Everything recorded about one entity, oldest first, including facts that ended or were retracted. A long history leaves out the oldest facts and says how many.",
         arguments = list(entity = ellmer::type_string("Name of the entity")),
         annotations = read
       )

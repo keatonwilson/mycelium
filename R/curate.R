@@ -147,7 +147,9 @@ check_targets <- function(g, action, args, call = caller_env()) {
   } else if (target$type == "entity") {
     DBI::dbGetQuery(g@con, paste("SELECT entity_id AS id, type FROM myc_entities WHERE merged_into IS NULL AND entity_id IN", sql_ids(g@con, target$ids)))
   } else {
-    DBI::dbGetQuery(g@con, paste("SELECT edge_id AS id, relation AS type FROM myc_edges WHERE expired_at IS NULL AND edge_id IN", sql_ids(g@con, target$ids)))
+    # Notes may go on retracted facts, which is how a restatement is dismissed.
+    live <- if (action == "annotate") "TRUE" else "expired_at IS NULL"
+    DBI::dbGetQuery(g@con, paste("SELECT edge_id AS id, relation AS type FROM myc_edges WHERE", live, "AND edge_id IN", sql_ids(g@con, target$ids)))
   }
   missing <- setdiff(target$ids, live$id)
   if (length(missing) > 0) {
@@ -191,7 +193,7 @@ apply_action <- function(g, action, args, actor, reason, proposal = NULL) {
     before <- capture(con, scope)
     created <- switch(action,
       confirm = apply_confirm(con, args, actor),
-      retract = apply_retract(con, args, now),
+      retract = apply_retract(con, args, now, actor = actor),
       correct = apply_correct(g, args, actor, vec, now),
       merge = apply_merge(con, args, actor, now),
       split = apply_split(g, args, actor, vec, now),
@@ -213,7 +215,7 @@ apply_action <- function(g, action, args, actor, reason, proposal = NULL) {
 }
 
 scope_of <- function(g, action, args) {
-  none <- list(edges = character(), entities = character(), episodes = character(), attributes = character())
+  none <- list(edges = character(), entities = character(), episodes = character(), attributes = character(), actions = character())
   touching <- function(ids) {
     ids <- sql_ids(g@con, ids)
     DBI::dbGetQuery(g@con, paste("SELECT edge_id FROM myc_edges WHERE from_id IN", ids, "OR to_id IN", ids))$edge_id
@@ -225,8 +227,29 @@ scope_of <- function(g, action, args) {
     merge = utils::modifyList(none, list(edges = touching(ids), entities = ids)),
     split = utils::modifyList(none, list(edges = split_edges(g, args)$all, entities = ids)),
     annotate = none,
+    retract = , correct = {
+      fx <- retract_plan(g@con, ids)
+      utils::modifyList(none, list(edges = unique(c(ids, fx$edges)), actions = fx$actions))
+    },
     utils::modifyList(none, list(edges = ids))
   )
+}
+
+# What retracting a fact touches: the facts it closed, the proposals it is part of and
+# their other sides, and facts that may contradict a fact it reopens.
+retract_plan <- function(con, ids) {
+  ids <- sql_ids(con, ids)
+  closed <- DBI::dbGetQuery(con, paste("SELECT * FROM myc_edges WHERE expired_at IS NULL AND valid_to IS NOT NULL
+    AND invalidated_by IN", ids))
+  rivals <- DBI::dbGetQuery(con, paste("SELECT c.edge_id AS reopened, r.edge_id AS rival FROM myc_edges c JOIN myc_edges r
+    ON r.relation = c.relation AND r.from_id = c.from_id AND r.edge_id <> c.edge_id
+    WHERE c.edge_id IN", sql_ids(con, closed$edge_id), "AND r.edge_id NOT IN", ids, "AND r.expired_at IS NULL
+      AND r.valid_from > c.valid_from ORDER BY c.edge_id, r.valid_from, r.edge_id"))
+  props <- DBI::dbGetQuery(con, paste("SELECT action_id, json_extract_string(payload, '$.new') AS new,
+    json_extract_string(payload, '$.old') AS old FROM myc_curation_log WHERE action = 'supersede' AND state = 'proposed'
+    AND (json_extract_string(payload, '$.new') IN", ids, "OR json_extract_string(payload, '$.old') IN", ids, ")"))
+  list(closed = closed, rivals = rivals, props = props,
+    edges = unique(c(closed$edge_id, rivals$rival, props$new, props$old)), actions = props$action_id)
 }
 
 scope_tables <- function(con, scope) {
@@ -239,11 +262,13 @@ scope_tables <- function(con, scope) {
     myc_aliases = paste("entity_id IN", entities),
     myc_attributes = paste("entity_id IN", entities, "OR attribute_id IN", sql_ids(con, scope$attributes)),
     myc_episodes = paste("episode_id IN", sql_ids(con, scope$episodes)),
-    myc_embeddings = paste("object_id IN", sql_ids(con, c(scope$edges, scope$entities)))
+    myc_embeddings = paste("object_id IN", sql_ids(con, c(scope$edges, scope$entities))),
+    myc_curation_log = paste("action_id IN", sql_ids(con, scope$actions))
   )
 }
 
 capture <- function(con, scope, hashable = FALSE) {
+  scope$actions <- scope$actions %||% character()
   where <- scope_tables(con, scope)
   if (hashable) where$myc_embeddings <- NULL
   purrr::imap(where, \(w, t) as.list(rows_to_json(con, t, w)))
@@ -254,17 +279,37 @@ apply_confirm <- function(con, args, actor) {
     purrr::walk(c("myc_edges", "myc_attributes"), function(table) {
       DBI::dbExecute(con, paste("UPDATE", table, "SET source_tier = 'human_verified' WHERE", id_column(table), "= ?"), params = list(args$fact_id))
     })
+    # A person has settled it; any open proposals stay for them to decide.
+    DBI::dbExecute(con, "UPDATE myc_edges SET contested = FALSE WHERE edge_id = ?", params = list(args$fact_id))
   }
   list()
 }
 
 id_column <- function(table) switch(table, myc_edges = "edge_id", myc_attributes = "attribute_id")
 
-apply_retract <- function(con, args, now, by = NA_character_) {
-  DBI::dbExecute(con, "UPDATE myc_attributes SET expired_at = ? WHERE attribute_id = ?", params = list(now, args$fact_id))
+# A correction (`by` set) keeps closed what the original closed, now by the replacement.
+# A plain retraction reopens it, unless a later fact of the same kind exists, in which
+# case the reopened fact is contested and the question goes to review.
+apply_retract <- function(con, args, now, by = NA_character_, actor) {
+  id <- args$fact_id
+  fx <- retract_plan(con, id)
+  DBI::dbExecute(con, "UPDATE myc_attributes SET expired_at = ? WHERE attribute_id = ?", params = list(now, id))
   DBI::dbExecute(con, "UPDATE myc_edges SET expired_at = ?, invalidated_by = coalesce(?, invalidated_by) WHERE edge_id = ?",
-    params = list(now, by, args$fact_id))
-  list()
+    params = list(now, by, id))
+  purrr::walk(fx$actions, \(a) decide_log(con, a, "rejected", actor, "Its fact was retracted.", now))
+  clear_contest(con, setdiff(fx$edges, id), "")
+  created <- character()
+  if (!is.na(by)) {
+    DBI::dbExecute(con, "UPDATE myc_edges SET invalidated_by = ? WHERE invalidated_by = ? AND edge_id <> ?", params = list(by, id, by))
+  } else {
+    DBI::dbExecute(con, paste("UPDATE myc_edges SET valid_to = NULL, closed_at = NULL, invalidated_by = NULL WHERE edge_id IN",
+      sql_ids(con, fx$closed$edge_id)))
+    created <- purrr::map_chr(seq_len(nrow(fx$rivals)), function(i) {
+      contest(con, fx$rivals$rival[[i]], fx$rivals$reopened[[i]], actor,
+        "Reopened after the fact that closed it was retracted; this later fact may replace it.")
+    })
+  }
+  list(actions = created)
 }
 
 apply_correct <- function(g, args, actor, vec, now) {
@@ -297,7 +342,7 @@ apply_correct <- function(g, args, actor, vec, now) {
     params = list(id, old$relation, old$from_id, to_id, args$new_fact, old$attributes, from, old$valid_to, now, ep$episode_id, tier))
   if (!is.null(vec$fact)) write_embedding(con, "edge", id, args$new_fact, vec$fact)
   write_support(con, id, list(evidence = NA_character_, grounded = FALSE, from = names_of(old$from_id), to = names_of(to_id)), ep)
-  apply_retract(con, args, now, by = id)
+  apply_retract(con, args, now, by = id, actor = actor)
   created
 }
 
@@ -411,6 +456,7 @@ myc_undo <- function(g, action_id, reason = NULL, actor = myc_actor()) {
   require_human(actor)
   x <- get_action(g, action_id)
   if (x$state != "applied") myc_abort("{.val {action_id}} is {x$state}, so there is nothing to undo.", "undo")
+  if (is.null(x$payload$after)) myc_abort("{.val {action_id}} was settled automatically and can't be undone.", "undo")
   scope <- purrr::map(x$payload$scope, \(i) as.character(unlist(i)))
   if (hash(capture(g@con, scope, hashable = TRUE)) != x$payload$after) {
     myc_abort(c("Something {.val {action_id}} touched has changed since.", i = "Undo later actions first."), "undo")
@@ -420,6 +466,12 @@ myc_undo <- function(g, action_id, reason = NULL, actor = myc_actor()) {
       DBI::dbExecute(g@con, paste("DELETE FROM", table, "WHERE", where))
       rows_from_json(g@con, table, as.character(unlist(x$payload$before[[table]])))
     })
+    dangling <- DBI::dbGetQuery(g@con, "SELECT count(*) AS n FROM myc_edges WHERE
+      from_id NOT IN (SELECT entity_id FROM myc_entities) OR to_id NOT IN (SELECT entity_id FROM myc_entities)")$n +
+      DBI::dbGetQuery(g@con, "SELECT count(*) AS n FROM myc_attributes WHERE entity_id NOT IN (SELECT entity_id FROM myc_entities)")$n
+    if (dangling > 0) {
+      myc_abort(c("Undoing {.val {action_id}} would remove something a later change uses.", i = "Undo later actions first."), "undo")
+    }
     meta_set(g@con, "fts_dirty", TRUE)
     DBI::dbExecute(g@con, "UPDATE myc_curation_log SET state = 'undone', decided_at = ?, decided_by = ?, reason = coalesce(?, reason) WHERE action_id = ?",
       params = list(now_utc(), actor, reason %||% NA_character_, action_id))

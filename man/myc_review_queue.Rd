@@ -15,8 +15,10 @@ myc_log(g)
 \value{
 \code{myc_review_queue()} returns what needs a person: proposals, contested
 facts, uncertain merges, unconfirmed agent facts, facts whose source was removed,
-and facts without a matching quote, and attribute claims that
-disagree with the value in use. \code{myc_log()} returns every curation action.
+facts without a matching quote, attribute claims that disagree with the value in
+use, and retracted facts or values that were stated again. A person's note made
+with \code{\link[=myc_annotate]{myc_annotate()}} dismisses a \code{weak_merge} or \code{retracted_restated} item until
+it happens again. \code{myc_log()} returns every curation action.
 }
 \description{
 Review queue and audit log

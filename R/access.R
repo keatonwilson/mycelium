@@ -17,7 +17,7 @@ myc_entities <- function(g, type = NULL, as_of = Sys.time()) {
     WHERE e.merged_into IS NULL GROUP BY ALL ORDER BY e.type, e.name, e.entity_id"))
   x$resolution <- ifelse(x$human %in% TRUE, "human", c("exact", "alias", "embedding", "llm")[x$weakest + 1])
   x$weakest <- x$human <- NULL
-  won <- attribute_rows(g, as_of)
+  won <- attribute_rows(g, as_of %||% Sys.time())
   won <- won[won$status == "current", ]
   json <- purrr::map_chr(split(won, won$entity_id), function(d) {
     paste0("{", paste0(purrr::map_chr(d$key, to_json), ":", d$json, collapse = ","), "}")
@@ -55,7 +55,8 @@ edge_rows <- function(g, ids = NULL, as_of = Sys.time(), include_superseded = FA
       (SELECT count(DISTINCT p.source) FROM myc_edge_support s JOIN myc_episodes p USING (episode_id)
         WHERE s.edge_id = e.edge_id AND p.status = 'extracted')::INTEGER AS support,
       coalesce((SELECT bool_or(s.grounded) FROM myc_edge_support s JOIN myc_episodes p USING (episode_id)
-        WHERE s.edge_id = e.edge_id AND p.status = 'extracted' AND ", sql_vouches("p", "e"), "), FALSE) AS grounded,
+        WHERE s.edge_id = e.edge_id AND p.status = 'extracted' AND ", sql_vouches("p", "e"), "), FALSE)
+        OR e.source_tier = 'human_verified' AS grounded,
       ep.source, ep.source_type, ep.chunk_ref, e.recorded_at, e.invalidated_by, e.attributes, e.from_id, e.to_id
     FROM myc_edges e
     JOIN myc_entities f ON f.entity_id = e.from_id

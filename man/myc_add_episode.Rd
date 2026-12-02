@@ -9,7 +9,7 @@ myc_add_episode(
   content,
   time = Sys.time(),
   source = "memory",
-  source_type = c("user", "agent"),
+  source_type = NULL,
   kind = c("text", "message", "json"),
   actor = myc_actor()
 )
@@ -24,7 +24,9 @@ myc_add_episode(
 \item{source}{Label for where it came from. Two episodes with the same source
 don't count as independent support.}
 
-\item{source_type}{Who asserted it. Documents only enter through \code{\link[=myc_compile]{myc_compile()}}.}
+\item{source_type}{Who asserted it: \code{"user"} or \code{"agent"}. Defaults to \code{"agent"} for an
+agent actor, who can't claim anything higher, and \code{"user"} otherwise. Documents only
+enter through \code{\link[=myc_compile]{myc_compile()}}.}
 
 \item{kind}{What sort of text this is.}
 

@@ -9,15 +9,21 @@ write_claim <- function(con, e, key, value, ep, now) {
     ORDER BY valid_from DESC, recorded_at DESC LIMIT 1",
     params = list(e$entity_id, key, ep$source_type, ep$episode_time))$value
   if (identical(previous, value)) return(invisible())
-  DBI::dbExecute(con, "INSERT INTO myc_attributes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-    params = list(new_id("att"), e$entity_id, e$name, key, value, ep$episode_id, ep$source_type, ep$episode_time, now))
+  # A value a person retracted stays retracted. It is recorded born expired
+  # (expired_at = recorded_at), which is how the review queue finds it.
+  retracted <- DBI::dbGetQuery(con, "SELECT count(*) AS n FROM myc_attributes
+    WHERE entity_id = ? AND key = ? AND value = ?::JSON AND expired_at IS NOT NULL",
+    params = list(e$entity_id, key, value))$n > 0
+  DBI::dbExecute(con, "INSERT INTO myc_attributes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    params = list(new_id("att"), e$entity_id, e$name, key, value, ep$episode_id, ep$source_type, ep$episode_time, now,
+      if (retracted) now else as.POSIXct(NA)))
 }
 
 attribute_rows <- function(g, as_of = Sys.time()) {
   at <- as_utc(as_of, end_of_day = TRUE)
   x <- as_tibble(DBI::dbGetQuery(g@con, "
     SELECT a.attribute_id, a.entity_id, e.name AS entity, a.key, a.value::VARCHAR AS json, a.source_tier,
-      a.valid_from, a.recorded_at, a.expired_at, p.source, p.actor
+      a.valid_from, a.recorded_at, a.expired_at, p.source, p.actor, p.status AS episode_status
     FROM myc_attributes a JOIN myc_entities e USING (entity_id) LEFT JOIN myc_episodes p USING (episode_id)
     WHERE e.merged_into IS NULL ORDER BY a.entity_id, a.key, a.attribute_id"))
   live <- is.na(x$expired_at) & x$valid_from <= at

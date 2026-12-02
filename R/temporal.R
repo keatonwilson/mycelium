@@ -12,16 +12,37 @@ edge_outcome <- function(new_tier, old_tier, new_from, old_from, new_to = NA, ol
   "contest"
 }
 
-candidate_edges <- function(g, relation, from_id, to_id, vec) {
+# Retracted facts are candidates too, so restating one can be recognized.
+candidate_edges <- function(g, relation, from_id, to_id, fact, vec) {
+  cols <- "SELECT edge_id, relation, from_id, to_id, fact, valid_from, valid_to, source_tier, contested,
+    expired_at IS NOT NULL AS expired FROM myc_edges"
+  # Exact repeats aren't subject to the limit below, however busy the entity is.
+  exact <- DBI::dbGetQuery(g@con, paste(cols, "WHERE relation = ? AND from_id = ? AND to_id = ?
+    AND trim(regexp_replace(lower(fact), '\\s+', ' ', 'g')) = ? ORDER BY expired, recorded_at DESC, edge_id"),
+    params = list(relation, from_id, to_id, norm_name(fact)))
   near <- if (is.null(vec)) character() else vector_search(g, "edge", vec, 5)$object_id
-  as_tibble(DBI::dbGetQuery(g@con, paste0("
-    SELECT edge_id, relation, from_id, to_id, fact, valid_from, valid_to, source_tier, contested
-    FROM myc_edges
-    WHERE expired_at IS NULL AND (
-      (from_id = ? AND relation = ?) OR (to_id = ? AND relation = ?) OR
-      (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?) OR edge_id IN ", sql_ids(g@con, near), ")
-    ORDER BY recorded_at DESC, edge_id LIMIT 30"),
-    params = list(from_id, relation, to_id, relation, from_id, to_id, to_id, from_id)))
+  rest <- DBI::dbGetQuery(g@con, paste0(cols, "
+    WHERE (from_id = ? AND relation = ?) OR (to_id = ? AND relation = ?) OR
+      (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?) OR edge_id IN ", sql_ids(g@con, near), "
+    ORDER BY expired, (from_id = ? AND to_id = ? AND relation = ?) DESC, recorded_at DESC, edge_id LIMIT 30"),
+    params = list(from_id, relation, to_id, relation, from_id, to_id, to_id, from_id, from_id, to_id, relation))
+  x <- rbind(exact, rest)
+  as_tibble(x[!duplicated(x$edge_id), ])
+}
+
+# The episode's own earlier facts, found by the same rules as stored ones.
+prior_facts <- function(prior, tier) {
+  tibble(
+    edge_id = paste0("pending:", seq_len(nrow(prior)), recycle0 = TRUE), relation = prior$relation,
+    from_id = prior$from_id, to_id = prior$to_id, fact = prior$fact, valid_from = prior$valid_from,
+    valid_to = prior$valid_to, source_tier = rep(tier, nrow(prior)), contested = rep(FALSE, nrow(prior)),
+    expired = rep(FALSE, nrow(prior))
+  )
+}
+
+related <- function(cand, f) {
+  (cand$from_id == f$from_id & cand$relation == f$relation) | (cand$to_id == f$to_id & cand$relation == f$relation) |
+    (cand$from_id == f$from_id & cand$to_id == f$to_id) | (cand$from_id == f$to_id & cand$to_id == f$from_id)
 }
 
 judge_edge <- function(g, fact, cand) {
@@ -42,25 +63,25 @@ judge_edge <- function(g, fact, cand) {
 }
 
 # Decide what to do with one extracted fact. Reads and LLM calls only, no writes.
-decide_fact <- function(g, f, tier) {
-  cand <- candidate_edges(g, f$relation, f$from_id, f$to_id, f$vec[[1]])
-  # A fact that ended before this one starts can't be the same statement: it became true again.
-  live <- is.na(cand$valid_to) | cand$valid_to > f$valid_from
-  exact <- which(live & cand$relation == f$relation & cand$from_id == f$from_id &
-    cand$to_id == f$to_id & norm_name(cand$fact) == norm_name(f$fact))
-  if (length(exact) > 0) {
-    return(list(support = cand$edge_id[[exact[[1]]]], old_tier = cand$source_tier[[exact[[1]]]]))
+decide_fact <- function(g, f, tier, prior = prior_facts(f[0, ], tier)) {
+  cand <- candidate_edges(g, f$relation, f$from_id, f$to_id, f$fact, f$vec[[1]])
+  cand <- rbind(prior[related(prior, f), ], cand)
+  # A fact that ended before this one starts can't be the same statement: it became true
+  # again. A retracted one can: it was never true, whenever it is said.
+  live <- cand$expired | is.na(cand$valid_to) | cand$valid_to > f$valid_from
+  same_pair <- cand$from_id == f$from_id & cand$to_id == f$to_id & cand$relation == f$relation
+  support <- function(i) {
+    i <- i[order(cand$expired[i])][[1]]
+    list(support = cand$edge_id[[i]], old_tier = cand$source_tier[[i]], retracted = cand$expired[[i]])
   }
+  exact <- which(live & same_pair & norm_name(cand$fact) == norm_name(f$fact))
+  if (length(exact) > 0) return(support(exact))
   if (nrow(cand) == 0) return(list())
   verdict <- judge_edge(g, f$fact, cand)
-  dup <- verdict$duplicates[live[verdict$duplicates]]
   # A duplicate must be about the same two entities.
-  same_pair <- cand$from_id[dup] == f$from_id & cand$to_id[dup] == f$to_id & cand$relation[dup] == f$relation
-  dup <- dup[same_pair]
-  if (length(dup) > 0) {
-    return(list(support = cand$edge_id[[dup[[1]]]], old_tier = cand$source_tier[[dup[[1]]]]))
-  }
-  old <- cand[verdict$contradicts, ]
+  dup <- verdict$duplicates[live[verdict$duplicates] & same_pair[verdict$duplicates]]
+  if (length(dup) > 0) return(support(dup))
+  old <- cand[setdiff(verdict$contradicts, which(cand$expired)), ]
   old$outcome <- purrr::map_chr(seq_len(nrow(old)), function(i) {
     edge_outcome(tier, old$source_tier[[i]], f$valid_from, old$valid_from[[i]], f$valid_to, old$valid_to[[i]])
   })

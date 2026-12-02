@@ -11,6 +11,8 @@
 #' @param include_superseded Also return facts that had ended by `as_of`.
 #' @param x Facts from `myc_search()` or `myc_neighbors()`.
 #' @param max_tokens Rough size limit, at four characters per token.
+#' @param keep Which facts to keep when they don't all fit: the `"first"` or the `"last"`.
+#'   The text says how many were left out.
 #' @returns `myc_search()` returns a tibble of facts. `myc_context()` returns a string
 #'   for a prompt, with each fact's status and source.
 #' @export
@@ -55,12 +57,18 @@ new_facts <- function(x) {
 
 #' @rdname myc_search
 #' @export
-myc_context <- function(x, max_tokens = 1500) {
+myc_context <- function(x, max_tokens = 1500, keep = c("first", "last")) {
+  keep <- arg_match(keep)
   if (nrow(x) == 0) return("No matching facts.")
   lines <- paste0("- ", fact_lines(x))
-  keep <- cumsum(nchar(lines) + 1) <= max_tokens * 4
-  out <- paste(lines[keep], collapse = "\n")
-  if (!any(keep)) "Facts were found, but none fit the size limit." else out
+  size <- nchar(lines) + 1
+  fits <- if (keep == "first") cumsum(size) <= max_tokens * 4 else rev(cumsum(rev(size)) <= max_tokens * 4)
+  if (!any(fits)) return("Facts were found, but none fit the size limit.")
+  out <- paste(lines[fits], collapse = "\n")
+  left <- sum(!fits)
+  if (left == 0) return(out)
+  note <- paste0("(", left, if (keep == "first") " more" else " older", " fact", if (left > 1) "s", " not shown)")
+  paste(out, note, sep = "\n")
 }
 
 #' Facts linked to retrieved chunks

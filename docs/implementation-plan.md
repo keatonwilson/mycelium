@@ -233,6 +233,17 @@ CREATE TABLE myc_embeddings (
 | contradicts | new tier < old | new is contested, old is untouched, queue a `supersede` proposal |
 | neither | – | insert |
 
+**Rules added after the first review** (each has a regression test in `tests/testthat/test-fixes.R`; `test-invariants.R` runs random histories):
+
+- A fact restated after a person retracted it stays retracted. The new source is kept as support and the item is queued as `retracted_restated`; a person's note dismisses it until it happens again. Attribute values work the same way.
+- Retracting a fact reopens the facts it closed. If a later fact of the same relation and subject exists, the reopened fact is contested and a supersede proposal is queued instead. Proposals involving the retracted fact are rejected. A correction keeps closed what the original closed.
+- When a more trusted source restates a contested claim, its pending challenges are decided as if that source had made them. A trusted restatement can also add the end date.
+- Closing only ever shortens a fact. A person's confirmation clears its contested flag. Human-verified facts count as grounded and are never "source removed".
+- An episode's facts are compared with each other as well as with the graph. Exact repeats are found without the candidate limit.
+- A fact that ended before its source was written, with no start given, is recorded as ended and never current. A fact starting and ending on one day lasts that day.
+- Undo refuses if it would leave a later fact or attribute pointing at a removed entity.
+- An agent actor can only add agent-tier memory.
+
 6. **Commit** in one transaction: episode, entities, aliases, edges, support, embeddings, proposals. On failure nothing is written except a `failed` episode row with the error.
 
 **Attributes** are claims. The value in use is the highest tier, then the newest, with no LLM calls. A lower-tier claim that disagrees and isn't older, or an equal-tier claim from the same date, is listed in the review queue as `attribute_conflict`; `myc_confirm()` / `myc_retract()` settle it.
@@ -344,7 +355,7 @@ myc_decide(g, action_id, approve, reason = NULL, actor = myc_actor())
 myc_undo(g, action_id, reason = NULL, actor = myc_actor())
 #' Reverse an applied action; errors if a later action touched the same target.
 myc_review_queue(g)
-#' tibble(reason, id, summary, created_at). Reasons: proposal, contested, weak_merge,
+#' tibble(reason, id, summary, created_at). Reasons: proposal, contested, weak_merge, retracted_restated, attribute_conflict,
 #'   agent_unconfirmed, source_removed, ungrounded.
 myc_log(g)
 myc_actor(actor = NULL)

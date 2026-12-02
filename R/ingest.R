@@ -12,17 +12,23 @@
 #' @param time When it was true or said. A date means the start of that day, UTC.
 #' @param source Label for where it came from. Two episodes with the same source
 #'   don't count as independent support.
-#' @param source_type Who asserted it. Documents only enter through [myc_compile()].
+#' @param source_type Who asserted it: `"user"` or `"agent"`. Defaults to `"agent"` for an
+#'   agent actor, who can't claim anything higher, and `"user"` otherwise. Documents only
+#'   enter through [myc_compile()].
 #' @param kind What sort of text this is.
 #' @param actor Who is adding it, see [myc_actor()].
 #' @returns Invisibly, counts of what changed.
 #' @export
 myc_add_episode <- function(g, content, time = Sys.time(), source = "memory",
-                            source_type = c("user", "agent"), kind = c("text", "message", "json"),
+                            source_type = NULL, kind = c("text", "message", "json"),
                             actor = myc_actor()) {
-  source_type <- arg_match(source_type)
   kind <- arg_match(kind)
   actor <- myc_actor(actor)
+  agent <- !is_human(actor)
+  source_type <- arg_match0(source_type %||% if (agent) "agent" else "user", c("user", "agent"))
+  if (agent && source_type != "agent") {
+    myc_abort("An agent can only add {.val agent} memory.", "episode")
+  }
   if (!is_string(content) || !nzchar(trimws(content))) {
     myc_abort("{.arg content} must be a non-empty string.", "episode")
   }
@@ -84,7 +90,9 @@ myc_compile <- function(g, time = NULL, limit = Inf, dry_run = FALSE, max_active
   waves <- split(eps, (seq_along(eps) - 1) %/% 20)
   type <- extraction_type(g@schema)
   results <- purrr::list_flatten(unname(purrr::map(waves, function(wave) {
-    raw <- llm_extract(g@chat, purrr::map_chr(wave, \(ep) extraction_prompt(g, ep)), type, max_active = max_active)
+    vecs <- embed_text(g, purrr::map_chr(wave, "content"))
+    prompts <- purrr::map_chr(seq_along(wave), \(i) extraction_prompt(g, wave[[i]], if (!is.null(vecs)) vecs[i, ]))
+    raw <- llm_extract(g@chat, prompts, type, max_active = max_active)
     purrr::map2(wave, raw, \(ep, r) ingest_episode(g, ep, r))
   }, .progress = length(waves) > 1)))
   errors <- purrr::compact(purrr::map(results, "error"))
@@ -138,7 +146,11 @@ plan_episode <- function(g, ep, raw) {
   facts$to_id <- id_of(facts$to_type, facts$to)
   vecs <- embed_text(g, facts$fact)
   facts$vec <- purrr::map(seq_len(nrow(facts)), \(i) vecs[i, ])
-  decisions <- purrr::map(seq_len(nrow(facts)), \(i) decide_fact(g, facts[i, ], ep$source_type))
+  # Each fact is compared with the episode's earlier facts too, as "pending:<i>".
+  decisions <- list()
+  for (i in seq_len(nrow(facts))) {
+    decisions[[i]] <- decide_fact(g, facts[i, ], ep$source_type, prior_facts(facts[seq_len(i - 1), ], ep$source_type))
+  }
   list(entities = entities, facts = facts, decisions = decisions)
 }
 
@@ -159,12 +171,18 @@ commit_episode <- function(g, ep, plan) {
   with_txn(con, {
     write_episode(con, ep)
     purrr::walk(seq_len(nrow(plan$entities)), \(i) write_entity(con, plan$entities[i, ], ep, now))
-    counts <- purrr::map(seq_along(plan$decisions), \(i) write_fact(con, plan$facts[i, ], plan$decisions[[i]], ep, now))
+    ids <- character()
+    counts <- list()
+    for (i in seq_along(plan$decisions)) {
+      d <- purrr::map(plan$decisions[[i]], \(x) if (is.character(x)) resolve_pending(x, ids) else x)
+      counts[[i]] <- write_fact(con, plan$facts[i, ], d, ep, now)
+      ids[[i]] <- counts[[i]]$id
+    }
     if (length(counts)) meta_set(con, "fts_dirty", TRUE)
     total <- function(nm) sum(purrr::map_int(counts, \(x) x[[nm]]))
     list(
-      episodes = 1L, created = sum(plan$entities$method == "new"),
-      merged = sum(plan$entities$method %in% c("embedding", "llm")),
+      episodes = 1L, created = sum(plan$entities[["method"]] %in% "new"),
+      merged = sum(plan$entities[["method"]] %in% c("embedding", "llm")),
       added = total("added"), closed = total("closed"), contested = total("contested")
     )
   })
@@ -194,13 +212,26 @@ write_entity <- function(con, e, ep, now) {
   }
 }
 
+resolve_pending <- function(x, ids) {
+  p <- startsWith(x, "pending:")
+  x[p] <- ids[as.integer(sub("pending:", "", x[p], fixed = TRUE))]
+  x
+}
+
 write_fact <- function(con, f, decision, ep, now) {
   if (!is.null(decision$support)) {
-    write_support(con, decision$support, f, ep)
-    if (tier_rank(ep$source_type) > tier_rank(decision$old_tier)) {
-      DBI::dbExecute(con, "UPDATE myc_edges SET source_tier = ? WHERE edge_id = ?", params = list(ep$source_type, decision$support))
+    id <- decision$support
+    none <- list(added = 0L, closed = 0L, contested = 0L, id = id)
+    write_support(con, id, f, ep)
+    # A retracted fact stays retracted; the review queue shows it was stated again.
+    if (isTRUE(decision$retracted)) return(none)
+    rank <- tier_rank(ep$source_type)
+    if (rank >= tier_rank(decision$old_tier) && !is.na(f$valid_to)) close_edge(con, id, f$valid_to, NA_character_, now)
+    if (rank > tier_rank(decision$old_tier)) {
+      DBI::dbExecute(con, "UPDATE myc_edges SET source_tier = ? WHERE edge_id = ?", params = list(ep$source_type, id))
+      settle_challenges(con, id, f$valid_from, ep, now)
     }
-    return(list(added = 0L, closed = 0L, contested = 0L))
+    return(none)
   }
   id <- new_id("edg")
   valid_to <- f$valid_to
@@ -213,16 +244,45 @@ write_fact <- function(con, f, decision, ep, now) {
   if (!is.null(f$vec[[1]])) write_embedding(con, "edge", id, f$fact, f$vec[[1]])
   write_support(con, id, f, ep)
   purrr::walk(decision$close_old, \(old) close_edge(con, old, f$valid_from, id, now))
-  purrr::walk(decision$contest, function(old) {
-    # A less trusted claim is flagged and queued, and never changes a more trusted one.
-    old_tier <- DBI::dbGetQuery(con, "SELECT source_tier FROM myc_edges WHERE edge_id = ?", params = list(old))$source_tier
-    if (tier_rank(old_tier) <= tier_rank(ep$source_type)) {
-      DBI::dbExecute(con, "UPDATE myc_edges SET contested = TRUE WHERE edge_id = ?", params = list(old))
+  purrr::walk(decision$contest, \(old) contest(con, id, old, ep$actor))
+  list(added = 1L, closed = length(decision$close_old), contested = length(decision$contest), id = id)
+}
+
+# A less trusted claim is flagged and queued, and never changes a more trusted one.
+contest <- function(con, new, old, actor, reason = "Contradicts a fact it isn't trusted enough, or recent enough, to replace.") {
+  tier <- function(id) DBI::dbGetQuery(con, "SELECT source_tier FROM myc_edges WHERE edge_id = ?", params = list(id))$source_tier
+  if (tier_rank(tier(old)) <= tier_rank(tier(new))) {
+    DBI::dbExecute(con, "UPDATE myc_edges SET contested = TRUE WHERE edge_id = ?", params = list(old))
+  }
+  write_action(con, "supersede", "edge", c(new, old), list(new = new, old = old), actor, reason, "proposed")
+}
+
+pending_supersedes <- function(con, where, id) {
+  DBI::dbGetQuery(con, paste("SELECT action_id, json_extract_string(payload, '$.new') AS new,
+    json_extract_string(payload, '$.old') AS old FROM myc_curation_log
+    WHERE action = 'supersede' AND state = 'proposed' AND", where, "ORDER BY created_at, action_id"), params = list(id))
+}
+
+# A more trusted source now stands behind a challenger: decide its challenges as if that
+# source had made them.
+settle_challenges <- function(con, id, from, ep, now) {
+  props <- pending_supersedes(con, "json_extract_string(payload, '$.new') = ?", id)
+  purrr::walk(seq_len(nrow(props)), function(i) {
+    old <- DBI::dbGetQuery(con, "SELECT * FROM myc_edges WHERE edge_id = ?", params = list(props$old[[i]]))
+    if (nrow(old) == 0 || !is.na(old$expired_at)) return()
+    outcome <- edge_outcome(ep$source_type, old$source_tier, from, old$valid_from, NA, old$valid_to)
+    if (outcome == "close_old") close_edge(con, old$edge_id, from, id, now)
+    if (outcome == "close_new") close_edge(con, id, old$valid_from, old$edge_id, now)
+    if (outcome %in% c("close_old", "close_new", "none")) {
+      decide_log(con, props$action_id[[i]], "applied", ep$actor, "A more trusted source agreed with the challenger.", now)
+      clear_contest(con, c(id, old$edge_id), props$action_id[[i]])
     }
-    write_action(con, "supersede", "edge", c(id, old), list(new = id, old = old), ep$actor,
-      "Contradicts a fact it isn't trusted enough, or recent enough, to replace.", "proposed")
   })
-  list(added = 1L, closed = length(decision$close_old), contested = length(decision$contest))
+}
+
+decide_log <- function(con, action_id, state, actor, reason, now) {
+  DBI::dbExecute(con, "UPDATE myc_curation_log SET state = ?, decided_at = ?, decided_by = ?, reason = coalesce(?, reason) WHERE action_id = ?",
+    params = list(state, now, actor, reason, action_id))
 }
 
 write_support <- function(con, edge_id, f, ep) {
@@ -230,9 +290,10 @@ write_support <- function(con, edge_id, f, ep) {
     params = list(edge_id, ep$episode_id, f$evidence, f$grounded, f$from, f$to))
 }
 
+# Only ever shortens a fact: a later or repeated close never extends one that already ended.
 close_edge <- function(con, id, at, by, now) {
-  DBI::dbExecute(con, "UPDATE myc_edges SET valid_to = ?, closed_at = ?, invalidated_by = ? WHERE edge_id = ?",
-    params = list(at, now, by, id))
+  DBI::dbExecute(con, "UPDATE myc_edges SET valid_to = $1, closed_at = $2, invalidated_by = $3
+    WHERE edge_id = $4 AND (valid_to IS NULL OR valid_to > $1)", params = list(at, now, by, id))
 }
 
 write_action <- function(con, action, target_type, ids, payload, actor, reason, state) {

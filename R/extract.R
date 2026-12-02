@@ -24,21 +24,22 @@ schema_text <- function(schema) {
   paste(c(paste("Entity types:", paste(names(schema@entities), collapse = ", ")), rel), collapse = "\n")
 }
 
-extraction_prompt <- function(g, ep) {
+extraction_prompt <- function(g, ep, vec = NULL) {
   render_prompt("extract",
     text = ep$content, context = ep$context %|% "", source = ep$source,
     time = format(ep$episode_time, "%Y-%m-%d"), schema = schema_text(g@schema),
-    known = paste(known_names(g, ep$content, ep$source_type), collapse = "\n")
+    known = paste(known_names(g, ep$content, ep$source_type, vec), collapse = "\n")
   )
 }
 
-known_names <- function(g, text, tier, limit = 50) {
+known_names <- function(g, text, tier, vec = NULL, limit = 50) {
   ids <- DBI::dbGetQuery(g@con, paste("
     SELECT DISTINCT e.entity_id FROM myc_entities e JOIN myc_aliases a USING (entity_id)
     WHERE e.merged_into IS NULL AND contains(?, a.alias_norm)
       AND", sql_trusted(tier), "ORDER BY e.entity_id LIMIT ?"), params = list(norm_name(text), limit))$entity_id
   if (!is.null(store_embed(g@store))) {
-    ids <- c(ids, vector_search(g, "entity", embed_text(g, text), 10, tier)$object_id)
+    vec <- vec %||% embed_text(g, text)[1, ]
+    ids <- c(ids, vector_search(g, "entity", vec, 10, tier)$object_id)
   }
   x <- unique(trusted_names(g, tier, ids)[c("name", "type")])
   if (nrow(x) == 0) return("(none)")
@@ -86,9 +87,16 @@ parse_extraction <- function(raw, schema, content, time) {
       from_type <- endpoint_type(f$from, rel@from, entities)
       to_type <- endpoint_type(f$to, rel@to, entities)
       if (is.null(from_type) || is.null(to_type)) return(NULL)
-      valid_from <- parse_date(f$valid_from) %||% time
+      given_from <- parse_date(f$valid_from)
+      valid_from <- given_from %||% time
       valid_to <- parse_date(f$valid_to)
-      if (is.null(valid_to) || valid_to <= valid_from) valid_to <- as.POSIXct(NA, tz = "UTC")
+      if (!is.null(valid_to) && valid_to <= valid_from) {
+        # Ended before the source was written, start unknown: on record, but never current.
+        if (is.null(given_from)) valid_from <- valid_to
+        # Started and ended the same day: true for that day.
+        else if (valid_to == valid_from) valid_to <- valid_to + 86400
+      }
+      if (is.null(valid_to) || valid_to < valid_from) valid_to <- as.POSIXct(NA, tz = "UTC")
       tibble(
         relation = nm, from = trimws(f$from), from_type = from_type, to = trimws(f$to), to_type = to_type,
         fact = trimws(gsub("\\s+", " ", f$fact)), evidence = as.character(f$evidence %||% NA),
