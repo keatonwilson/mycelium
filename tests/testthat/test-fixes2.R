@@ -120,3 +120,12 @@ test_that("a restated retracted value doesn't hide the value in use", {
   put(g, "document", NA, "2025-03-01", "x", raw = raw("Gambling"), text = "Acme gambling two")
   expect_equal(from_json(myc_entities(g, "Client")$attributes)$industry, "Pharma")
 })
+
+test_that("print methods are found by base print", {
+  g <- local_graph()
+  expect_output(print(g), "^<myc_graph>")
+  expect_output(print(structure(list(episodes = 1L), class = "myc_summary")), "^<mycelium> 1 episodes")
+  facts <- new_facts(edge_rows(g, as_of = NULL))
+  expect_output(print(facts), "^# 0 facts")
+  expect_false(exists("print", asNamespace("mycelium"), inherits = FALSE))
+})

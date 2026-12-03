@@ -25,7 +25,10 @@ print.myc_summary <- function(x, ...) {
   invisible(x)
 }
 
-method(print, myc_graph_class) <- function(x, ...) {
+# An S3 method, not `method(print, ...) <-`: that replacement form binds a copy of
+# `print` in the namespace, and R then registers the S3 print methods against it.
+#' @exportS3Method base::print
+`print.mycelium::myc_graph` <- function(x, ...) {
   n <- function(sql) DBI::dbGetQuery(x@con, sql)[[1]]
   cat("<myc_graph> ", n("SELECT count(*) FROM myc_entities WHERE merged_into IS NULL"), " entities, ",
     n("SELECT count(*) FROM myc_edges WHERE expired_at IS NULL"), " facts, ",
