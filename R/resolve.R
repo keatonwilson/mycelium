@@ -1,6 +1,8 @@
-# Starting points, to be tuned against the eval corpus.
+# Above resolve_low, a model confirms the match. Matching on the embedding alone is off
+# by default: in the eval, different names scored higher (0.96) than true aliases (0.94).
+# Set the mycelium.resolve_high option to opt back in.
 resolve_low <- function() getOption("mycelium.resolve_low", 0.75)
-resolve_high <- function() getOption("mycelium.resolve_high", 0.92)
+resolve_high <- function() getOption("mycelium.resolve_high", Inf)
 
 # shortcut: names new in the same episode aren't compared with each other, add if evals show duplicates
 resolve_entities <- function(g, entities, content, tier) {

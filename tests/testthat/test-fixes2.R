@@ -137,3 +137,15 @@ test_that("a facts table with some columns removed prints as a plain tibble", {
   expect_no_warning(out <- capture.output(print(x)))
   expect_true(any(grepl("A tibble", out)))
 })
+
+test_that("by default a model confirms every embedding match", {
+  g <- local_graph()
+  # These two score 0.94 with the test embedding, above the old automatic threshold.
+  calls <- local_llm(list(one = client_study("PAUSED", "Harbor and Pine Incorporated", "Tracker", "one"),
+    two = client_study("PAUSED", "Harbor and Pine Incorporate", "Tracker", "two")),
+    judge = \(n, a) if (n == "resolve-entity") list(same = TRUE) else list(duplicates = list(), contradicts = list()))
+  myc_add_episode(g, "one")
+  myc_add_episode(g, "two")
+  expect_true("resolve-entity" %in% calls$judge)
+  expect_equal(nrow(myc_entities(g, "Client")), 1)
+})
