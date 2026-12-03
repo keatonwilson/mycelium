@@ -129,3 +129,11 @@ test_that("print methods are found by base print", {
   expect_output(print(facts), "^# 0 facts")
   expect_false(exists("print", asNamespace("mycelium"), inherits = FALSE))
 })
+
+test_that("a facts table with some columns removed prints as a plain tibble", {
+  g <- local_graph()
+  put(g, "document", "J. Rivera", "2025-01-01", RIV)
+  x <- myc_history(g, "Acme")[c("fact", "status")]
+  expect_no_warning(out <- capture.output(print(x)))
+  expect_true(any(grepl("A tibble", out)))
+})
