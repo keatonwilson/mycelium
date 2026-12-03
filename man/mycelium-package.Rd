@@ -12,6 +12,7 @@ Builds temporal knowledge graphs on top of 'ragnar' stores, so agents can ask wh
 Useful links:
 \itemize{
   \item \url{https://github.com/keatonwilson/mycelium}
+  \item \url{https://keatonwilson.github.io/mycelium/}
   \item Report bugs at \url{https://github.com/keatonwilson/mycelium/issues}
 }
 

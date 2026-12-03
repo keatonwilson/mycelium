@@ -12,4 +12,7 @@ reference:
     contents: [myc_confirm, myc_decide, myc_review_queue, myc_policy, myc_actor]
   - title: Agents and commons
     contents: [myc_tools, myc_commons_context]
+articles:
+  - title: Guides
+    contents: [mycelium, trust, commons]
 destination: site
