@@ -1,0 +1,15 @@
+url: https://keatonwilson.github.io/mycelium/
+template:
+  bootstrap: 5
+reference:
+  - title: Set up
+    contents: [myc_graph, myc_schema, myc_relation, myc_backend_duckdb, myc_close]
+  - title: Add knowledge
+    contents: [myc_compile, myc_add_episode]
+  - title: Ask
+    contents: [myc_search, myc_context, myc_neighbors, myc_history, myc_from_chunks, myc_entities, myc_attributes, as_tbl_graph.myc_graph]
+  - title: Curate
+    contents: [myc_confirm, myc_decide, myc_review_queue, myc_policy, myc_actor]
+  - title: Agents and commons
+    contents: [myc_tools, myc_commons_context]
+destination: site

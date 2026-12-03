@@ -5,3 +5,6 @@
 ^_pkgdown\.yml$
 ^tests/testthat/_problems$
 ^\.Renviron$
+^inst/eval/results$
+^site$
+^inst/eval/hard$

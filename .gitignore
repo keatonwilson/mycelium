@@ -6,3 +6,6 @@
 tests/testthat/_problems/
 tests/testthat/testthat-problems.rds
 .Renviron
+inst/eval/results/
+site/
+inst/eval/hard/
