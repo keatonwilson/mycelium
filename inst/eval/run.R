@@ -1,0 +1,158 @@
+# Evaluation: compiles the corpus into a graph, scores it against the golden graph, then
+# asks the questions with ragnar alone and with ragnar + mycelium.
+#
+#   Rscript inst/eval/run.R [out_dir] [steps]
+#
+# steps: any of "graph" (compile), "score" and "qa"; default "graph,score,qa". Needs ANTHROPIC_API_KEY and a running
+# Ollama with ragnar's default embedding model. Settings come from environment variables:
+# MYC_EVAL_MODEL (claude-opus-5-5), MYC_EVAL_EFFORT (low), MYC_RESOLVE_LOW, MYC_RESOLVE_HIGH.
+# Costs about a few dollars per full run with the defaults; the report records the spend.
+
+suppressMessages(pkgload::load_all(quiet = TRUE))
+`%||%` <- rlang::`%||%`
+
+args <- commandArgs(trailingOnly = TRUE)
+out <- args[1] %|% "inst/eval/results"
+steps <- strsplit(args[2] %|% "graph,score,qa", ",")[[1]]
+dir.create(out, recursive = TRUE, showWarnings = FALSE)
+# MYC_EVAL_SET picks a corpus folder under inst/eval, such as "hard".
+here <- function(...) file.path("inst/eval", Sys.getenv("MYC_EVAL_SET"), ...)
+model <- Sys.getenv("MYC_EVAL_MODEL", "claude-opus-5-5")
+effort <- Sys.getenv("MYC_EVAL_EFFORT", "low")
+if (nzchar(Sys.getenv("MYC_RESOLVE_LOW"))) options(mycelium.resolve_low = as.numeric(Sys.getenv("MYC_RESOLVE_LOW")))
+if (nzchar(Sys.getenv("MYC_RESOLVE_HIGH"))) options(mycelium.resolve_high = as.numeric(Sys.getenv("MYC_RESOLVE_HIGH")))
+
+make_chat <- function(system = NULL) {
+  ellmer::chat_anthropic(system_prompt = system, model = model,
+    params = ellmer::params(reasoning_effort = effort), echo = "none")
+}
+
+schema <- myc_schema(
+  entities = list(
+    Client = ellmer::type_object(name = ellmer::type_string("Company name")),
+    Study = ellmer::type_object(name = ellmer::type_string("Study name")),
+    Person = ellmer::type_object(name = ellmer::type_string("Full name")),
+    Vendor = ellmer::type_object(name = ellmer::type_string("Company name"))
+  ),
+  relations = list(
+    COMMISSIONED = myc_relation("Client", "Study", "The client ordered the study"),
+    CONTACT = myc_relation("Client", "Person", "The person is the client's account contact"),
+    LEADS = myc_relation("Person", "Study", "The person leads the study for the research team"),
+    FIELDED_BY = myc_relation("Study", "Vendor", "The vendor runs the study's fieldwork"),
+    PAUSED = myc_relation("Client", "Study", "The client paused the study"),
+    RESUMED = myc_relation("Client", "Study", "The client resumed a paused study")
+  )
+)
+
+store_path <- file.path(out, "store.duckdb")
+graph_path <- file.path(out, "graph.duckdb")
+norm <- function(x) trimws(gsub("\\s+", " ", tolower(x)))
+
+build_store <- function() {
+  store <- ragnar::ragnar_store_create(store_path, embed = ragnar::embed_ollama(), overwrite = TRUE)
+  for (f in sort(list.files(here("corpus"), full.names = TRUE))) {
+    doc <- ragnar::MarkdownDocument(paste(readLines(f), collapse = "\n"), origin = basename(f))
+    ragnar::ragnar_store_insert(store, ragnar::markdown_chunk(doc))
+  }
+  ragnar::ragnar_store_build_index(store)
+  store
+}
+
+# Each note's date is the start of its file name.
+doc_time <- function(chunks) as.Date(substr(basename(chunks$source), 1, 10))
+
+score_graph <- function(g) {
+  gold_e <- utils::read.csv(here("golden-entities.csv"))
+  gold_x <- utils::read.csv(here("golden-edges.csv"), na.strings = "")
+  lookup <- unlist(purrr::map2(strsplit(gold_e$names, "|", fixed = TRUE), gold_e$id, \(n, id) rlang::set_names(rep(id, length(n)), norm(n))))
+  ents <- myc_entities(g)
+  ents$gold <- purrr::map(ents$aliases, \(a) unique(stats::na.omit(unname(lookup[norm(a)]))))
+  one <- purrr::map_chr(ents$gold, \(x) if (length(x) == 1) x else NA_character_)
+  # Resolution: golden entities spread over several graph entities, and graph entities
+  # that mix several golden ones.
+  split <- table(unlist(ents$gold))
+  resolution <- list(
+    golden_found = sum(gold_e$id %in% unlist(ents$gold)), golden_total = nrow(gold_e),
+    split = names(split)[split > 1], mixed = ents$name[lengths(ents$gold) > 1],
+    unknown = ents$name[lengths(ents$gold) == 0]
+  )
+  e <- myc_edges(g, as_of = NULL)
+  e <- e[e$status != "retracted", ]
+  pred <- unique(paste(e$relation, one[match(e$from_id, ents$entity_id)], one[match(e$to_id, ents$entity_id)]))
+  gold <- paste(gold_x$relation, gold_x$from, gold_x$to)
+  edges <- list(precision = mean(pred %in% gold), recall = mean(gold %in% pred),
+    extra = setdiff(pred, gold), missing = setdiff(gold, pred))
+  edges$f1 <- 2 * edges$precision * edges$recall / (edges$precision + edges$recall)
+  # Time: each golden fact should be present a few days after it starts and absent a
+  # few days after it ends.
+  checks <- purrr::list_rbind(purrr::map(seq_len(nrow(gold_x)), function(i) {
+    x <- gold_x[i, ]
+    at <- as.Date(c(x$valid_from, x$valid_to)) + 3
+    keep <- !is.na(at)
+    tibble::tibble(fact = gold[[i]], at = at[keep], want = c(TRUE, FALSE)[keep])
+  }))
+  checks$got <- purrr::map2_lgl(checks$fact, checks$at, function(f, at) {
+    now <- myc_edges(g, as_of = at)
+    f %in% paste(now$relation, one[match(now$from_id, ents$entity_id)], one[match(now$to_id, ents$entity_id)])
+  })
+  temporal <- list(accuracy = mean(checks$got == checks$want), wrong = checks[checks$got != checks$want, ])
+  list(resolution = resolution, edges = edges, temporal = temporal,
+    queue = as.list(table(myc_review_queue(g)$reason)))
+}
+
+run_qa <- function(store, g) {
+  questions <- utils::read.csv(here("questions.csv"))
+  system <- paste("Today is 30 September 2026. Answer the question using the tools; don't guess.",
+    "If the tools don't say, answer that you don't know. Answer in one or two sentences.")
+  ragnar_chat <- function() {
+    chat <- make_chat(system)
+    ragnar::ragnar_register_tool_retrieve(chat, store, top_k = 6)
+    chat
+  }
+  mycelium_chat <- function() {
+    chat <- ragnar_chat()
+    myc_register_tools(chat, g)
+    chat
+  }
+  # A fresh chat per question: ragnar's retrieve tool remembers which chunks it returned,
+  # and parallel_chat() copies share one tool, so later questions would get nothing.
+  # Each request is retried once if it fails.
+  solve_with <- function(make) function(inputs, ...) {
+    ask <- function(q) {
+      chat <- make()
+      tryCatch({ chat$chat(q, echo = "none"); chat }, error = identity)
+    }
+    res <- purrr::map(inputs, function(q) { r <- ask(q); if (inherits(r, "Chat")) r else ask(q) })
+    text <- purrr::map_chr(res, \(r) if (inherits(r, "Chat")) r$last_turn()@text else paste("ERROR:", conditionMessage(r)))
+    list(result = text, solver_chat = purrr::map(res, \(r) if (inherits(r, "Chat")) r else make()))
+  }
+  vitals::vitals_log_dir_set(file.path(out, "vitals"))
+  purrr::map(list(ragnar = ragnar_chat, mycelium = mycelium_chat), function(solver) {
+    task <- vitals::Task$new(
+      dataset = tibble::tibble(input = questions$input, target = questions$target),
+      solver = solve_with(solver),
+      scorer = vitals::model_graded_qa(scorer_chat = make_chat(), partial_credit = TRUE)
+    )
+    task$eval(view = FALSE)
+    s <- task$get_samples()
+    list(accuracy = mean(s$score == "C") + 0.5 * mean(s$score == "P"),
+      wrong = tibble::tibble(id = questions$id, score = as.character(s$score), answer = s$result)[s$score != "C", ])
+  })
+}
+
+results <- list(model = model, effort = effort,
+  resolve = c(low = getOption("mycelium.resolve_low", 0.75), high = getOption("mycelium.resolve_high", 0.92)))
+if ("graph" %in% steps) {
+  store <- build_store()
+  unlink(graph_path)
+  g <- myc_graph(store, schema, chat = make_chat(), backend = myc_backend_duckdb(path = graph_path))
+  results$compile <- unclass(myc_compile(g, time = doc_time))
+} else {
+  store <- ragnar::ragnar_store_connect(store_path)
+  g <- myc_graph(store, chat = make_chat(), backend = myc_backend_duckdb(path = graph_path))
+}
+if ("score" %in% steps) results$graph <- score_graph(g)
+if ("qa" %in% steps) results$qa <- run_qa(store, g)
+results$cost <- as.data.frame(ellmer::token_usage())
+saveRDS(results, file.path(out, paste0("results-", format(Sys.time(), "%Y%m%d-%H%M%S"), ".rds")))
+str(results, max.level = 3, give.attr = FALSE)

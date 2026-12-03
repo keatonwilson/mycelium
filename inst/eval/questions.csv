@@ -1,0 +1,21 @@
+id,input,target
+q01,Who is Northwind Traders' account contact now?,Marcus Bell (since 1 May 2026).
+q02,Who was Northwind Traders' account contact in March 2026?,Priya Raman.
+q03,Is Northwind's Brand Tracker currently paused?,"No. It was paused on 16 March 2026 and resumed on 15 May 2026."
+q04,Was the Brand Tracker paused on 1 April 2026?,Yes.
+q05,Who leads the Brand Tracker now?,Sam Ortiz (since 1 August 2026).
+q06,Who led the Brand Tracker in June 2026?,Dana Okafor.
+q07,Which vendor fields Castellan's Packaging Test now?,FieldPoint Research (since 1 June 2026).
+q08,Which vendor fielded the Packaging Test in April 2026?,Panelwise.
+q09,Who is Lumen Health's account contact now?,Ines Park (since 15 August 2026).
+q10,Who was Lumen Health's account contact in July 2026?,Tom Hale.
+q11,Which studies has Northwind Traders commissioned?,The Brand Tracker and the Pricing Conjoint.
+q12,Which studies does Sam Ortiz lead now?,"The Brand Tracker, the Shopper Journey Study, the Packaging Test and the Pricing Conjoint."
+q13,Which studies does Dana Okafor lead now?,The Patient Experience Survey and the Shelf Impact Study.
+q14,Is the Shopper Journey Study in field now?,"Yes. It was paused on 27 April 2026 and resumed on 10 July 2026."
+q15,Who was Harbor & Pine's account contact before Elena Ruiz?,Ken Adams (until 15 January 2026).
+q16,Is Harbor Analytics one of our clients?,"No. Harbor Analytics is a panel company that pitched its services; it was not hired. Harbor & Pine Inc. is the client."
+q17,Is the Patient Experience Survey paused now?,"No. It was paused on 29 June 2026 and resumed on 20 August 2026."
+q18,Which vendors field the studies Dana Okafor leads now?,"FieldPoint Research fields the Patient Experience Survey; Panelwise fields the Shelf Impact Study."
+q19,Which clients have a current study fielded by FieldPoint Research?,"Harbor & Pine Inc. (Shopper Journey Study), Lumen Health (Patient Experience Survey) and Castellan Foods (Packaging Test)."
+q20,Who is the account contact for the client that commissioned the Shelf Impact Study?,Grace Liu (Castellan Foods).
