@@ -243,6 +243,7 @@ CREATE TABLE myc_embeddings (
 - A fact that ended before its source was written, with no start given, is recorded as ended and never current. A fact starting and ending on one day lasts that day.
 - Undo refuses if it would leave a later fact or attribute pointing at a removed entity.
 - An agent actor can only add agent-tier memory.
+- M9 (SEC filings): `myc_relation(one_per = "from" | "to")` marks a relation that holds one value at a time. A new value closes the previous one under the trust rules without relying on the model, the same pair restated is the same fact, and two values starting the same day are both contested. Extraction asks for full names and the organization the text names, and an `ended` flag closes past roles by the source date.
 - Second review: an episode's facts are compared only with the earlier facts it inserts, so a fact matched to a stored one keeps that fact's trust. Reopening restores a fact's own end date (`own_valid_to`) and queues at most one later fact, and only if it starts within that end. Closing never puts a fact's end before its start. Settling from a trusted source decides only when the source is not older news. Restated retracted attribute values are worked out when read, so undoing the retraction restores them. The undo check doesn't hash the curation log.
 
 6. **Commit** in one transaction: episode, entities, aliases, edges, support, embeddings, proposals. On failure nothing is written except a `failed` episode row with the error.

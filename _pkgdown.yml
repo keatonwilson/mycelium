@@ -15,4 +15,6 @@ reference:
 articles:
   - title: Guides
     contents: [mycelium, trust, commons]
+  - title: Examples
+    contents: [articles/sec-filings]
 destination: site
