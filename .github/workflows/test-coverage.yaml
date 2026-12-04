@@ -1,4 +1,4 @@
-# Line and branch coverage with covr (>= 4.0). Uploads to Codecov when the
+# Line and branch coverage with covr (branch coverage needs 4.0 or later; RSPM serves the latest). Uploads to Codecov when the
 # CODECOV_TOKEN secret is set; the job never fails because of Codecov.
 on:
   push:
@@ -22,7 +22,7 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::covr (>= 4.0.0), any::xml2
+          extra-packages: any::covr, any::xml2
           needs: coverage
       - name: Test coverage
         run: |
