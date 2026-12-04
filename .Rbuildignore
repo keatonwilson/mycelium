@@ -10,3 +10,5 @@
 ^inst/eval/hard$
 ^vignettes/articles$
 ^data-raw$
+^README\.Rmd$
+^man/figures/logo\.svg$
