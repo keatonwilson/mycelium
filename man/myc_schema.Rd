@@ -7,7 +7,7 @@
 \usage{
 myc_schema(entities, relations = list())
 
-myc_relation(from, to, description = NULL, attributes = NULL)
+myc_relation(from, to, description = NULL, attributes = NULL, one_per = NULL)
 }
 \arguments{
 \item{entities}{Named list of \code{\link[ellmer:type_object]{ellmer::type_object()}}. Each needs a \code{name} string.}
@@ -19,6 +19,13 @@ myc_relation(from, to, description = NULL, attributes = NULL)
 \item{description}{What the relation means, shown to the model.}
 
 \item{attributes}{Optional \code{\link[ellmer:type_object]{ellmer::type_object()}} of extra fields.}
+
+\item{one_per}{\code{"from"} or \code{"to"} when the relation holds one value at a time for
+that end: \code{myc_relation("Person", "Company", one_per = "to")} says a company has one
+CEO at a time. A new value then closes the previous one, following the usual trust
+rules, without relying on the model to call them contradictory, and restating the
+same pair counts as the same fact. Two values starting the same day are both
+marked contested. \code{NULL} (the default) allows several at once.}
 }
 \value{
 A schema or relation object.

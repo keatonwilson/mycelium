@@ -32,7 +32,9 @@ schema <- myc_schema(
     Person = ellmer::type_object(name = ellmer::type_string())
   ),
   relations = list(
-    CEO_OF = myc_relation("Person", "Company", "The person is the company's chief executive")
+    # A company has one CEO at a time, so a new one closes the last
+    CEO_OF = myc_relation("Person", "Company", "The person is the company's chief executive",
+      one_per = "to")
   )
 )
 

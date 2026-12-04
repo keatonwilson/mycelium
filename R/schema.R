@@ -2,7 +2,8 @@ myc_relation_class <- new_class("myc_relation", properties = list(
   from = S7::class_character,
   to = S7::class_character,
   description = S7::class_any,
-  attributes = S7::class_any
+  attributes = S7::class_any,
+  one_per = S7::class_any
 ))
 
 myc_schema_class <- new_class("myc_schema", properties = list(
@@ -20,6 +21,12 @@ myc_schema_class <- new_class("myc_schema", properties = list(
 #' @param from,to Entity type names the relation may start from and point to.
 #' @param description What the relation means, shown to the model.
 #' @param attributes Optional [ellmer::type_object()] of extra fields.
+#' @param one_per `"from"` or `"to"` when the relation holds one value at a time for
+#'   that end: `myc_relation("Person", "Company", one_per = "to")` says a company has one
+#'   CEO at a time. A new value then closes the previous one, following the usual trust
+#'   rules, without relying on the model to call them contradictory, and restating the
+#'   same pair counts as the same fact. Two values starting the same day are both
+#'   marked contested. `NULL` (the default) allows several at once.
 #' @returns A schema or relation object.
 #' @export
 #' @examples
@@ -60,12 +67,15 @@ myc_schema <- function(entities, relations = list()) {
 
 #' @rdname myc_schema
 #' @export
-myc_relation <- function(from, to, description = NULL, attributes = NULL) {
+myc_relation <- function(from, to, description = NULL, attributes = NULL, one_per = NULL) {
   if (!is_character(from) || !is_character(to) || !length(from) || !length(to)) {
     myc_abort("{.arg from} and {.arg to} must be entity type names.", "schema")
   }
   if (!is.null(attributes)) type_to_list(attributes)
-  myc_relation_class(from = from, to = to, description = description, attributes = attributes)
+  if (!is.null(one_per) && !(is_string(one_per) && one_per %in% c("from", "to"))) {
+    myc_abort("{.arg one_per} must be {.val from}, {.val to} or NULL.", "schema")
+  }
+  myc_relation_class(from = from, to = to, description = description, attributes = attributes, one_per = one_per)
 }
 
 # Plain lists rather than serialized S7 objects, so the file outlives ellmer's class layout.
@@ -110,9 +120,11 @@ schema_to_json <- function(schema) {
   to_json(list(
     entities = purrr::map(schema@entities, type_to_list),
     relations = purrr::map(schema@relations, function(r) {
-      list(
+      rlang::list2(
         from = as.list(r@from), to = as.list(r@to), description = r@description,
-        attributes = if (!is.null(r@attributes)) type_to_list(r@attributes)
+        attributes = if (!is.null(r@attributes)) type_to_list(r@attributes),
+        # Only written when set, so existing schemas keep their hash.
+        !!!(if (!is.null(r@one_per)) list(one_per = r@one_per))
       )
     })
   ))
@@ -125,7 +137,7 @@ schema_from_json <- function(json) {
     purrr::map(x$relations, function(r) {
       myc_relation(
         as.character(unlist(r$from)), as.character(unlist(r$to)), r$description,
-        if (!is.null(r$attributes)) type_from_list(r$attributes)
+        if (!is.null(r$attributes)) type_from_list(r$attributes), r$one_per
       )
     })
   )

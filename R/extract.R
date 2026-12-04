@@ -9,6 +9,7 @@ extraction_type <- function(schema) {
       evidence = ellmer::type_string("Exact quote from the source text"),
       valid_from = ellmer::type_string("YYYY-MM-DD", required = FALSE),
       valid_to = ellmer::type_string("YYYY-MM-DD", required = FALSE),
+      ended = ellmer::type_boolean("TRUE when the text says this is no longer true, such as a former role", required = FALSE),
       !!!(if (!is.null(r@attributes)) list(attributes = r@attributes))
     )
     ellmer::type_array(item, r@description, required = FALSE)
@@ -19,7 +20,8 @@ extraction_type <- function(schema) {
 schema_text <- function(schema) {
   rel <- purrr::imap_chr(schema@relations, function(r, nm) {
     paste0("- ", nm, ": ", paste(r@from, collapse = "/"), " -> ", paste(r@to, collapse = "/"),
-      if (!is.null(r@description)) paste0(" (", r@description, ")"))
+      if (!is.null(r@description)) paste0(" (", r@description, ")"),
+      if (!is.null(r@one_per)) paste0("; one at a time for each ", paste(S7::prop(r, r@one_per), collapse = "/")))
   })
   paste(c(paste("Entity types:", paste(names(schema@entities), collapse = ", ")), rel), collapse = "\n")
 }
@@ -95,6 +97,11 @@ parse_extraction <- function(raw, schema, content, time) {
         if (is.null(given_from)) valid_from <- valid_to
         # Started and ended the same day: true for that day.
         else if (valid_to == valid_from) valid_to <- valid_to + 86400
+      }
+      # Said to be over, with no end date: over by the time the source was written.
+      if (is.null(valid_to) && isTRUE(f$ended)) {
+        valid_to <- time
+        if (valid_from > valid_to) valid_from <- valid_to
       }
       if (is.null(valid_to) || valid_to < valid_from) valid_to <- as.POSIXct(NA, tz = "UTC")
       tibble(

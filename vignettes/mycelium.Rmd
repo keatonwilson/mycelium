@@ -21,7 +21,8 @@ The model calls below need an API key, so this vignette doesn't run them.
 ## Describe what to extract
 
 A schema names the kinds of entities and the relations between them. Each entity
-type is an ellmer object type with at least a `name`.
+type is an ellmer object type with at least a `name`. `one_per = "from"` says a client
+has one contact at a time, so a new contact closes the previous one.
 
 ```{r}
 library(mycelium)
@@ -34,7 +35,8 @@ schema <- myc_schema(
   ),
   relations = list(
     COMMISSIONED = myc_relation("Client", "Study", "The client ordered the study"),
-    CONTACT = myc_relation("Client", "Person", "The person is the client's account contact"),
+    CONTACT = myc_relation("Client", "Person", "The person is the client's account contact",
+      one_per = "from"),
     PAUSED = myc_relation("Client", "Study", "The client paused the study")
   )
 )

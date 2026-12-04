@@ -77,8 +77,20 @@ decide_fact <- function(g, f, tier, prior = prior_facts(f[0, ], tier)) {
   }
   exact <- which(live & same_pair & norm_name(cand$fact) == norm_name(f$fact))
   if (length(exact) > 0) return(support(exact))
+  # A relation that holds one value at a time: the same pair is the same fact, and any
+  # other value for the same end conflicts, whatever the model says.
+  one <- g@schema@relations[[f$relation]]@one_per
+  forced <- integer()
+  if (!is.null(one)) {
+    open <- live & !cand$expired & cand$relation == f$relation
+    same <- which(open & same_pair)
+    if (length(same) > 0) return(support(same))
+    anchor <- if (one == "to") cand$to_id == f$to_id else cand$from_id == f$from_id
+    forced <- which(open & anchor)
+  }
   if (nrow(cand) == 0) return(list())
   verdict <- judge_edge(g, f$fact, cand)
+  verdict$contradicts <- union(verdict$contradicts, forced)
   # A duplicate must be about the same two entities.
   dup <- verdict$duplicates[live[verdict$duplicates] & same_pair[verdict$duplicates]]
   if (length(dup) > 0) return(support(dup))

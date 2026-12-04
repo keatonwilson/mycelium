@@ -57,9 +57,11 @@ reading it, person or model, can see it came from an agent. The rule is:
 - The same applies to entity attributes: the value in use is the most trusted, then
   the newest (`myc_attributes()` lists every claim).
 
-Here the model didn't treat the two contacts as contradictory, because nothing in the
-schema says a client has only one contact. So no proposal was made, and the agent's
-claim simply waits for review as unconfirmed.
+Here the model didn't treat the two contacts as contradictory, because this graph's
+schema doesn't say a client has only one contact. So no proposal was made, and the
+agent's claim simply waits for review as unconfirmed. Declaring the relation with
+`myc_relation(..., one_per = "from")` makes any second contact a conflict, which would
+queue a `supersede` proposal instead.
 
 ## The review queue
 
