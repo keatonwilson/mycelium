@@ -1,0 +1,23 @@
+id,type,names
+northwind,Client,Northwind Traders|Northwind|NWT
+harbor_pine,Client,Harbor & Pine Inc.|Harbor & Pine|Harbor and Pine|H&P
+lumen,Client,Lumen Health|Lumen
+castellan,Client,Castellan Foods|Castellan
+brand_tracker,Study,Brand Tracker
+shopper_journey,Study,Shopper Journey Study
+patient_experience,Study,Patient Experience Survey
+packaging_test,Study,Packaging Test
+pricing_conjoint,Study,Pricing Conjoint
+shelf_impact,Study,Shelf Impact Study
+priya,Person,Priya Raman
+marcus,Person,Marcus Bell
+elena,Person,Elena Ruiz
+ken,Person,Ken Adams
+tom,Person,Tom Hale|Thomas Hale
+ines,Person,Ines Park
+grace,Person,Grace Liu
+dana,Person,Dana Okafor
+sam,Person,Sam Ortiz
+panelwise,Vendor,Panelwise
+fieldpoint,Vendor,FieldPoint Research|FieldPoint
+harbor_analytics,Vendor,Harbor Analytics

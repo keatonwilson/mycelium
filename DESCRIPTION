@@ -1,0 +1,44 @@
+Package: mycelium
+Title: Temporal Knowledge Graphs as Agent Context
+Version: 0.0.0.9000
+Authors@R: person("Keaton", "Wilson", email = "31970388+keatonwilson@users.noreply.github.com", role = c("aut", "cre"))
+Description: Builds temporal knowledge graphs on top of 'ragnar' stores, so agents
+    can ask what is known about an entity now, how it connects to others and what
+    changed. Facts carry validity windows, provenance and trust signals, and can be
+    curated by people and agents with an audit log.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends: R (>= 4.3.0)
+Imports: 
+    cli, DBI, dbplyr, dplyr, duckdb (>= 1.5.4.2), ellmer (>= 0.5.1), jsonlite,
+    purrr (>= 1.0.0), ragnar (>= 0.4.0), rlang (>= 1.1.0), S7 (>= 0.2.0), tibble
+Suggests: commons (>= 0.2.0), igraph, knitr, mcptools (>= 1.0.3), rmarkdown, testthat (>= 3.2.0),
+    tidygraph, withr
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+Roxygen: list(markdown = TRUE)
+URL: https://github.com/keatonwilson/mycelium, https://keatonwilson.github.io/mycelium/
+BugReports: https://github.com/keatonwilson/mycelium/issues
+Config/roxygen2/version: 8.1.1
+Collate: 
+    'access.R'
+    'attributes.R'
+    'backend.R'
+    'commons-adapter.R'
+    'curate.R'
+    'ddl.R'
+    'extract.R'
+    'schema.R'
+    'utils.R'
+    'graph.R'
+    'format.R'
+    'ingest.R'
+    'llm.R'
+    'mycelium-package.R'
+    'ragnar-adapter.R'
+    'resolve.R'
+    'review.R'
+    'search.R'
+    'temporal.R'
+    'tools.R'
+    'traverse.R'

@@ -10,13 +10,64 @@ Package location: `~/Projects/mycelium`, remote `keatonwilson/mycelium` (public)
 
 ### Decided with Keaton while planning
 
-1. **Authority:** a fact auto-supersedes only facts of equal or lower tier (`human_verified > document > user > agent`). Otherwise both become `contested` and a proposal is queued.
-2. **Grounding:** extraction returns a verbatim quote, and code checks that it occurs in the source. Ungrounded facts stay in the graph but aren't exported to commons by default.
+1. **Authority:** a fact auto-supersedes only facts of equal or lower tier (`human_verified > document > user > agent`). **Revised 2026-11-30:** a lower-tier claim is recorded, flagged and queued, and never changes the status of a higher-tier one. Same-tier, same-date conflicts flag both.
+2. **Grounding:** extraction returns a verbatim quote, and code checks that it occurs in the source. Ungrounded facts stay in the graph but aren't exported to commons until a person confirms them.
 3. **Storage:** the graph defaults to a separate file, `<store>.mycelium.duckdb`. Co-location is opt-in.
 
 Sources were read 2026-11-30. Nothing was installed or run in R. SQL marked "tested" ran in in-memory DuckDB 2.0.0.
 
 ---
+
+## Status, 4 December 2026
+
+M0 to M9 are built on branch `m0-toolchain-spike`. 1,727 test assertions pass; coverage
+is 95.6% of lines and 86.2% of branches (covr 4.1); `R CMD check` with vignettes gives
+0 errors, 0 warnings and 0 notes. CI workflows are written (R CMD check on macOS,
+Windows and Linux; coverage; pkgdown) but have not run on GitHub yet.
+
+**Decided along the way** (details in the sections below):
+
+- A less trusted claim is recorded, flagged and queued, and never changes a more
+  trusted fact. This replaced "contest and queue" for facts and covers attributes.
+- Entity attributes are claims with provenance; the value in use is the most trusted,
+  then the newest.
+- Agent name matches wait for review; documents resolve against trusted names first.
+- commons may cite a fact's sentence only once a person has confirmed it; otherwise the
+  export quotes the source's whole sentence.
+- A retracted fact stays retracted when stated again, and the restatement is queued.
+  Retracting reopens what the fact had closed, or queues it if a later fact exists.
+- A model confirms every embedding match by default. In the eval, wrong pairs scored
+  0.96 and true aliases 0.94, so no automatic threshold is safe.
+- `myc_relation(one_per = )` for relations that hold one value at a time.
+
+**Reviews:** two fresh-context code reviews (17 and 10 findings), all reproduced and
+fixed with tests that failed first.
+
+**Evaluation** (`inst/eval/README.md`): extraction and dates are accurate on the two
+synthetic corpora (fact F1 1.00, dates 99.4% on 114 notes). Answer accuracy with ragnar
+alone is already 98.75% to 100% there, so mycelium's benefit to answers isn't shown yet.
+On 56 real SEC 8-K filings (`vignettes/articles/sec-filings.Rmd`) the current CEO is
+right for all six companies. About $27 of API spend so far.
+
+**Verification (section 8):** 1 passes. 2 is covered by the eval runs with a real model
+rather than the handoff sketch verbatim. 3 to 5 are covered by unit tests with mocks
+and commons' own citation matcher, not by a live commons chat. 6 is shown by the live
+resume after a credit failure, which retried only the failed chunks.
+
+**Next:**
+
+1. End announced roles when the successor starts, not on the filing date (Intel's
+   co-CEOs end 14 March instead of 18 March).
+2. Biographies leave old roles open (Niccol is still Chipotle's CEO): close roles the
+   text describes as past even without a date, or drop them.
+3. An eval where the graph should change answers: long documents, many more notes than
+   a search returns, sources that contradict each other, and agent memory.
+4. A live commons chat (verification step 5), and the MCP server with a real client.
+5. Push CI green on GitHub; add the `CODECOV_TOKEN` secret; publish the pkgdown site.
+6. Third fresh-context review of the branch, then merge to `main`.
+7. Smaller: a relation can't yet mark only some values as one at a time (co-CEOs show
+   as contested); three small cleanups from the second review are deferred (a duplicated
+   query, inline log updates, `attribute_rows()` computed twice).
 
 ## 1. Corrections to the handoff
 
@@ -46,8 +97,8 @@ commons PR #414 is merged: `agent(client, commons(data_sources, semantic_layer, 
 | 6 | "Bi-temporal" lacks the second half: nothing records when we learned that a fact ended | Add `closed_at` and `expired_at`. Columns only; no `known_at` argument in v0.1. |
 | 7 | `chunk_ref` as the ledger: `ragnar_store_update()` deletes and re-appends every chunk of a changed document, so ids change and everything is re-extracted | Ledger key = hash of origin + context + text. `chunk_id` is kept only as a lookup hint. |
 | 8 | `support_count` counts episodes, but ragnar chunks overlap, so one sentence can count twice | Drop the column. Compute `COUNT(DISTINCT source)` over live support. |
-| 9 | commons matches quotes against the **whole file** and ignores headings, so a fact in a "Superseded" section can still be Cited | Superseded facts are omitted by default. `include_superseded = TRUE` writes them, with a documented warning. |
-| 10 | A snapshot date in the header changes the file on every render, which rebuilds commons' content-addressed index | The header shows the date of the newest change among that file's facts. Unchanged facts give byte-identical files. |
+| 9 | commons matches quotes against the **whole file** and ignores headings, and `fact` is written by a model, so "Cited" could rest on our own paraphrase | Export a fact's sentence only once a person has confirmed it. Otherwise export the whole source sentence its evidence comes from. Superseded facts are never exported |
+| 10 | A snapshot date in the header changes the file on every render, which rebuilds commons' content-addressed index | No render date. Unchanged facts give byte-identical files. |
 | 11 | Curation has propose, but no verb to approve, reject or undo | Add `myc_decide()` and `myc_undo()` |
 | 12 | Nothing records which mention resolved to which entity, so `myc_split()` can't work | `from_mention` / `to_mention` on edge support; `method` and `score` on aliases (this is also the merge log) |
 | 13 | `in_parallel()` for extraction: ellmer chats and DB connections don't belong in mirai workers | `ellmer::parallel_chat_structured(on_error = "continue")`, which is already concurrent |
@@ -143,9 +194,17 @@ CREATE INDEX myc_episodes_hash ON myc_episodes (content_hash);
 CREATE TABLE myc_entities (
   entity_id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL,
   name_norm TEXT NOT NULL,           -- lower, whitespace collapsed
-  summary TEXT, attributes JSON,
+  summary TEXT,
   merged_into TEXT,                  -- tombstone, so merges are reversible
   created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL
+);
+
+CREATE TABLE myc_attributes (        -- every claim is kept; the value in use is computed
+  attribute_id TEXT PRIMARY KEY, entity_id TEXT NOT NULL,
+  mention TEXT NOT NULL,             -- needed by myc_split()
+  key TEXT NOT NULL, value JSON NOT NULL, episode_id TEXT NOT NULL,
+  source_tier TEXT NOT NULL, valid_from TIMESTAMP NOT NULL,
+  recorded_at TIMESTAMP NOT NULL, expired_at TIMESTAMP
 );
 
 CREATE TABLE myc_aliases (           -- doubles as the resolution log
@@ -212,7 +271,7 @@ CREATE TABLE myc_embeddings (
 
 1. **Extract.** The type is built from the schema: one array per entity type, one array per relation with `from`, `to`, `fact`, `evidence`, optional `valid_from` / `valid_to`. Source text is delimited and marked as data, not instructions. Reject relations whose endpoint types break the schema.
 2. **Ground.** `grounded = evidence occurs in content` after collapsing whitespace and normalizing quotes and dashes, minimum 10 characters.
-3. **Resolve.** Within the same type only: exact name → alias → embedding. At or above `0.92` merge; `0.75` to `0.92` LLM yes/no; below `0.75` new entity. Names under 6 characters with one token never auto-merge on embedding (Graphiti's guard). Thresholds are starting points, tuned in M9.
+3. **Resolve.** Within the same type only: exact name → alias → embedding. At or above `0.75` the LLM decides; below it, new entity. Merging on the embedding alone (option `mycelium.resolve_high`) is off by default after the M9 eval, where wrong pairs scored 0.96 and true aliases 0.94. Names under 6 characters with one token never auto-merge on embedding (Graphiti's guard). Thresholds are starting points, tuned in M9. Episodes resolve against names they trust first: set by a person, or from a source of at least the same tier. An exact match on a less trusted name comes last. An agent's embedding or LLM match creates a separate entity and proposes the merge; its facts aren't compared with the other entity's, before or after approval.
 4. **Compare** against candidates (#1). An identical normalized fact with the same endpoints adds support with no LLM call.
 5. **Outcome**, a pure function of (LLM verdict, tiers, dates):
 
@@ -222,10 +281,27 @@ CREATE TABLE myc_embeddings (
 | contradicts | new tier >= old, new is later | close old: `valid_to = new.valid_from`, `closed_at`, `invalidated_by` |
 | contradicts | new tier >= old, new is earlier | insert new already closed at `old.valid_from` |
 | contradicts | same date | both contested, queue proposal |
-| contradicts | new tier < old | both contested, queue a `supersede` proposal |
+| contradicts | new tier < old | new is contested, old is untouched, queue a `supersede` proposal |
 | neither | – | insert |
 
+**Rules added after the first review** (each has a regression test in `tests/testthat/test-fixes.R`; `test-invariants.R` runs random histories):
+
+- A fact restated after a person retracted it stays retracted. The new source is kept as support and the item is queued as `retracted_restated`; a person's note dismisses it until it happens again. Attribute values work the same way.
+- Retracting a fact reopens the facts it closed. If a later fact of the same relation and subject exists, the reopened fact is contested and a supersede proposal is queued instead. Proposals involving the retracted fact are rejected. A correction keeps closed what the original closed.
+- When a more trusted source restates a contested claim, its pending challenges are decided as if that source had made them. A trusted restatement can also add the end date.
+- Closing only ever shortens a fact. A person's confirmation clears its contested flag. Human-verified facts count as grounded and are never "source removed".
+- An episode's facts are compared with each other as well as with the graph. Exact repeats are found without the candidate limit.
+- A fact that ended before its source was written, with no start given, is recorded as ended and never current. A fact starting and ending on one day lasts that day.
+- Undo refuses if it would leave a later fact or attribute pointing at a removed entity.
+- An agent actor can only add agent-tier memory.
+- M9 (SEC filings): `myc_relation(one_per = "from" | "to")` marks a relation that holds one value at a time. A new value closes the previous one under the trust rules without relying on the model, the same pair restated is the same fact, and two values starting the same day are both contested. Extraction asks for full names and the organization the text names, and an `ended` flag closes past roles by the source date.
+- Second review: an episode's facts are compared only with the earlier facts it inserts, so a fact matched to a stored one keeps that fact's trust. Reopening restores a fact's own end date (`own_valid_to`) and queues at most one later fact, and only if it starts within that end. Closing never puts a fact's end before its start. Settling from a trusted source decides only when the source is not older news. Restated retracted attribute values are worked out when read, so undoing the retraction restores them. The undo check doesn't hash the curation log.
+
 6. **Commit** in one transaction: episode, entities, aliases, edges, support, embeddings, proposals. On failure nothing is written except a `failed` episode row with the error.
+
+**Attributes** are claims. The value in use is the highest tier, then the newest, with no LLM calls. A lower-tier claim that disagrees and isn't older, or an equal-tier claim from the same date, is listed in the review queue as `attribute_conflict`; `myc_confirm()` / `myc_retract()` settle it.
+
+**Grounding and support follow the same rule:** only episodes at or above a fact's tier can ground it or keep it from being listed as "source removed".
 
 **Compile** pulls unseen hashes in waves of 20. Hashes gone from the store become `orphaned`. A fact with no live support is never auto-retracted: it loses support, leaves the commons export, and appears in the review queue as "source removed". Failed episodes retry on the next compile.
 
@@ -332,7 +408,7 @@ myc_decide(g, action_id, approve, reason = NULL, actor = myc_actor())
 myc_undo(g, action_id, reason = NULL, actor = myc_actor())
 #' Reverse an applied action; errors if a later action touched the same target.
 myc_review_queue(g)
-#' tibble(reason, id, summary, created_at). Reasons: proposal, contested, weak_merge,
+#' tibble(reason, id, summary, created_at). Reasons: proposal, contested, weak_merge, retracted_restated, attribute_conflict,
 #'   agent_unconfirmed, source_removed, ungrounded.
 myc_log(g)
 myc_actor(actor = NULL)
@@ -349,10 +425,10 @@ myc_tools(g, write = FALSE, curate = FALSE, agent = "agent")
 myc_register_tools(chat, g, write = FALSE, curate = FALSE, agent = "agent", max_tokens = 1500)
 myc_mcp_server(g, write = FALSE, curate = FALSE, agent = "mcp")   # stretch
 #' Wraps mcptools::mcp_server(myc_tools(...), session_tools = FALSE). Non-interactive only.
-myc_commons_context(g, dir, as_of = Sys.time(), min_source = "document",
-                    grounded_only = TRUE, include_superseded = FALSE)
-#' One Markdown file per entity. Skips contested facts and facts without live support.
-#'   Deletes only stale files it wrote before (tracked by a manifest in `dir`).
+myc_commons_context(g, dir, as_of = Sys.time(), min_source = c("document", "human_verified"))
+#' One Markdown file per entity: confirmed sentences, and whole source sentences for other
+#'   grounded document facts. Skips contested facts and facts without a live document.
+#'   Deletes only files it wrote before (tracked by a manifest in `dir`).
 #' @return Paths, ready for commons::context_layer(files = ).
 ```
 
@@ -401,15 +477,15 @@ M3 and M4 carry the risk, so spend the iteration time there. If time gets tight,
 2. Run the handoff's API sketch verbatim, with a default read-only `ragnar_store_connect()`, on the fixture corpus with a real cheap model.
 3. Add "Acme paused the Q3 study" as agent memory. Confirm the document fact is contested rather than closed, approve it with `myc_decide()`, then see it closed in `myc_history()`.
 4. Rebuild the ragnar store with `overwrite = TRUE`. Confirm memory and curation survive, then `myc_compile()` again.
-5. Build `commons::context_layer(files = myc_commons_context(g, dir))` and ask a question: a current grounded fact is Cited, and an agent-only fact is not.
+5. Build `commons::context_layer(files = myc_commons_context(g, dir))` and ask a question: a confirmed sentence or a source quote is Cited; an unconfirmed sentence or an agent-only fact is not.
 6. `myc_compile(g)` twice: the second run makes no LLM calls.
 
 ## Risks that remain
 
 - **duckdb 2.0.1 is a week old** and ragnar 0.4.0 predates it. M0 tests this before anything is built on it.
-- **Cost:** ragnar's overlapping chunks mean some text is extracted twice. v0.1 accepts this and `dry_run` shows it. Measure at M9 before adding a chunk-skipping scheme.
+- **Cost:** ragnar's overlapping chunks mean some text is extracted more than once: 56 SEC filings became 173 chunks. v0.1 accepts this and `dry_run` shows it.
 - **One writer process:** an MCP server holding the graph open blocks an R session from writing. Document it; `myc_close()` releases the lock. Postgres is the real fix.
-- **Contested volume:** the authority rule may fill the review queue. M9 reports how many proposals the eval corpus produces.
+- **Review volume:** on 56 SEC filings the queue held 11 items (9 model-confirmed name matches, 2 proposals).
 - **Grounded is not the same as correct:** a real quote can still be misread. Fact sheets print the evidence quote under each fact so users can check.
 
 ## Not in v0.1
