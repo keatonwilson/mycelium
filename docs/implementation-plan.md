@@ -18,6 +18,57 @@ Sources were read 2026-11-30. Nothing was installed or run in R. SQL marked "tes
 
 ---
 
+## Status, 4 December 2026
+
+M0 to M9 are built on branch `m0-toolchain-spike`. 1,727 test assertions pass; coverage
+is 95.6% of lines and 86.2% of branches (covr 4.1); `R CMD check` with vignettes gives
+0 errors, 0 warnings and 0 notes. CI workflows are written (R CMD check on macOS,
+Windows and Linux; coverage; pkgdown) but have not run on GitHub yet.
+
+**Decided along the way** (details in the sections below):
+
+- A less trusted claim is recorded, flagged and queued, and never changes a more
+  trusted fact. This replaced "contest and queue" for facts and covers attributes.
+- Entity attributes are claims with provenance; the value in use is the most trusted,
+  then the newest.
+- Agent name matches wait for review; documents resolve against trusted names first.
+- commons may cite a fact's sentence only once a person has confirmed it; otherwise the
+  export quotes the source's whole sentence.
+- A retracted fact stays retracted when stated again, and the restatement is queued.
+  Retracting reopens what the fact had closed, or queues it if a later fact exists.
+- A model confirms every embedding match by default. In the eval, wrong pairs scored
+  0.96 and true aliases 0.94, so no automatic threshold is safe.
+- `myc_relation(one_per = )` for relations that hold one value at a time.
+
+**Reviews:** two fresh-context code reviews (17 and 10 findings), all reproduced and
+fixed with tests that failed first.
+
+**Evaluation** (`inst/eval/README.md`): extraction and dates are accurate on the two
+synthetic corpora (fact F1 1.00, dates 99.4% on 114 notes). Answer accuracy with ragnar
+alone is already 98.75% to 100% there, so mycelium's benefit to answers isn't shown yet.
+On 56 real SEC 8-K filings (`vignettes/articles/sec-filings.Rmd`) the current CEO is
+right for all six companies. About $27 of API spend so far.
+
+**Verification (section 8):** 1 passes. 2 is covered by the eval runs with a real model
+rather than the handoff sketch verbatim. 3 to 5 are covered by unit tests with mocks
+and commons' own citation matcher, not by a live commons chat. 6 is shown by the live
+resume after a credit failure, which retried only the failed chunks.
+
+**Next:**
+
+1. End announced roles when the successor starts, not on the filing date (Intel's
+   co-CEOs end 14 March instead of 18 March).
+2. Biographies leave old roles open (Niccol is still Chipotle's CEO): close roles the
+   text describes as past even without a date, or drop them.
+3. An eval where the graph should change answers: long documents, many more notes than
+   a search returns, sources that contradict each other, and agent memory.
+4. A live commons chat (verification step 5), and the MCP server with a real client.
+5. Push CI green on GitHub; add the `CODECOV_TOKEN` secret; publish the pkgdown site.
+6. Third fresh-context review of the branch, then merge to `main`.
+7. Smaller: a relation can't yet mark only some values as one at a time (co-CEOs show
+   as contested); three small cleanups from the second review are deferred (a duplicated
+   query, inline log updates, `attribute_rows()` computed twice).
+
 ## 1. Corrections to the handoff
 
 ### Versions (the doc is behind)
@@ -432,9 +483,9 @@ M3 and M4 carry the risk, so spend the iteration time there. If time gets tight,
 ## Risks that remain
 
 - **duckdb 2.0.1 is a week old** and ragnar 0.4.0 predates it. M0 tests this before anything is built on it.
-- **Cost:** ragnar's overlapping chunks mean some text is extracted twice. v0.1 accepts this and `dry_run` shows it. Measure at M9 before adding a chunk-skipping scheme.
+- **Cost:** ragnar's overlapping chunks mean some text is extracted more than once: 56 SEC filings became 173 chunks. v0.1 accepts this and `dry_run` shows it.
 - **One writer process:** an MCP server holding the graph open blocks an R session from writing. Document it; `myc_close()` releases the lock. Postgres is the real fix.
-- **Contested volume:** the authority rule may fill the review queue. M9 reports how many proposals the eval corpus produces.
+- **Review volume:** on 56 SEC filings the queue held 11 items (9 model-confirmed name matches, 2 proposals).
 - **Grounded is not the same as correct:** a real quote can still be misread. Fact sheets print the evidence quote under each fact so users can check.
 
 ## Not in v0.1
