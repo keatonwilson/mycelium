@@ -14,7 +14,8 @@ MYC_EVAL_SET=graph Rscript inst/eval/run.R inst/eval/results/graph
 ```
 
 Needs `ANTHROPIC_API_KEY` and a running Ollama with ragnar's default embedding model.
-`MYC_EVAL_MODEL`, `MYC_EVAL_EFFORT`, `MYC_RESOLVE_LOW` and `MYC_RESOLVE_HIGH` change the settings.
+`MYC_EVAL_MODEL` (extraction), `MYC_EVAL_QA_MODEL` and `MYC_EVAL_GRADER_MODEL` (default: the
+extraction model), `MYC_EVAL_EFFORT`, `MYC_RESOLVE_LOW` and `MYC_RESOLVE_HIGH` change the settings.
 
 - `corpus/`, `golden-*.csv`, `questions.csv`: 20 hand-written notes about four clients,
   with aliases, contact changes, pauses, older news that arrives late, and a confusable
@@ -23,7 +24,7 @@ Needs `ANTHROPIC_API_KEY` and a running Ollama with ragnar's default embedding m
   facts, with confusable client names, repeated changes and late news. Its answer key
   is built from the same timeline.
 - `make-graph.R`: a seeded generator for the cases where the graph should change the
-  answer. It writes 201 notes and 6 memory notes about 20 clients (313 facts) and 61
+  answer. It writes 161 notes and 6 memory notes about 20 clients (313 facts) and 63
   questions, each tagged with a `kind` and scored separately:
   - `count`, `list` and `hop` need more notes than a search returns.
   - `long` facts appear only in quarterly reviews of about 2,000 words, under a client
@@ -36,9 +37,9 @@ Needs `ANTHROPIC_API_KEY` and a running Ollama with ragnar's default embedding m
     over an agent's wrong guess.
   
   Memory goes to both arms: to the graph through `myc_add_episode()`, and to the ragnar
-  store as notes that say who wrote them. The dry run counts 245 extraction calls and
-  about 139k input tokens; with the hard corpus as a guide, a full run should cost about
-  $10–12.
+  store as notes that say who wrote them. The dry run counts 205 extraction calls and
+  about 120k input tokens. With the hard corpus as a guide, a full run costs about $8 on
+  Opus 5.5, $4 on Sonnet 5.5 and $0.30 on Haiku 5.5.
 
 ## Results, December 2026
 

@@ -5,7 +5,8 @@
 #
 # steps: any of "graph" (compile), "score" and "qa"; default "graph,score,qa". Needs ANTHROPIC_API_KEY and a running
 # Ollama with ragnar's default embedding model. Settings come from environment variables:
-# MYC_EVAL_MODEL (claude-opus-5-5), MYC_EVAL_EFFORT (low), MYC_RESOLVE_LOW, MYC_RESOLVE_HIGH.
+# MYC_EVAL_MODEL (claude-opus-5-5, for extraction), MYC_EVAL_QA_MODEL and MYC_EVAL_GRADER_MODEL
+# (default: the model above), MYC_EVAL_EFFORT (low), MYC_RESOLVE_LOW, MYC_RESOLVE_HIGH.
 # Costs about a few dollars per full run with the defaults; the report records the spend.
 # MYC_EVAL_DRY=1 prints the extraction calls and input tokens instead, with no model or
 # Ollama: it builds the store without embeddings.
@@ -20,11 +21,14 @@ dir.create(out, recursive = TRUE, showWarnings = FALSE)
 # MYC_EVAL_SET picks a corpus folder under inst/eval, such as "hard".
 here <- function(...) file.path("inst/eval", Sys.getenv("MYC_EVAL_SET"), ...)
 model <- Sys.getenv("MYC_EVAL_MODEL", "claude-opus-5-5")
+# Answering and grading can use cheaper models than extraction; both arms answer with the same one.
+qa_model <- Sys.getenv("MYC_EVAL_QA_MODEL", model)
+grader_model <- Sys.getenv("MYC_EVAL_GRADER_MODEL", qa_model)
 effort <- Sys.getenv("MYC_EVAL_EFFORT", "low")
 if (nzchar(Sys.getenv("MYC_RESOLVE_LOW"))) options(mycelium.resolve_low = as.numeric(Sys.getenv("MYC_RESOLVE_LOW")))
 if (nzchar(Sys.getenv("MYC_RESOLVE_HIGH"))) options(mycelium.resolve_high = as.numeric(Sys.getenv("MYC_RESOLVE_HIGH")))
 
-make_chat <- function(system = NULL) {
+make_chat <- function(system = NULL, model = get("model", envir = globalenv())) {
   ellmer::chat_anthropic(system_prompt = system, model = model,
     params = ellmer::params(reasoning_effort = effort), echo = "none")
 }
@@ -65,15 +69,19 @@ build_store <- function(embed = ragnar::embed_ollama()) {
 # them. The store only gets it after compiling, so it is never extracted as a document.
 add_memory <- function(store, g) {
   path <- here("memory.csv")
-  if (!file.exists(path)) return(invisible())
+  if (!file.exists(path)) return(character())
   m <- utils::read.csv(path)
+  failed <- character()
   for (k in seq_len(nrow(m))) {
-    myc_add_episode(g, m$content[k], time = as.Date(m$time[k]), source_type = m$source_type[k], actor = m$actor[k])
+    # A failed memory note is reported with the results rather than ending the run.
+    tryCatch(myc_add_episode(g, m$content[k], time = as.Date(m$time[k]), source_type = m$source_type[k], actor = m$actor[k]),
+      error = function(e) failed[[m$content[k]]] <<- conditionMessage(e))
     doc <- ragnar::MarkdownDocument(paste0("# Note from ", m$actor[k], " (", m$source_type[k], " memory, ", m$time[k], ")\n\n", m$content[k]),
       origin = sprintf("memory-%02d.md", k))
     ragnar::ragnar_store_insert(store, ragnar::markdown_chunk(doc))
   }
   ragnar::ragnar_store_build_index(store)
+  failed
 }
 
 # Each note's date is the start of its file name.
@@ -125,7 +133,7 @@ run_qa <- function(store, g) {
   system <- paste("Today is 30 September 2026. Answer the question using the tools; don't guess.",
     "If the tools don't say, answer that you don't know. Answer in one or two sentences.")
   ragnar_chat <- function() {
-    chat <- make_chat(system)
+    chat <- make_chat(system, qa_model)
     ragnar::ragnar_register_tool_retrieve(chat, store, top_k = 6)
     chat
   }
@@ -151,7 +159,7 @@ run_qa <- function(store, g) {
     task <- vitals::Task$new(
       dataset = tibble::tibble(input = questions$input, target = questions$target),
       solver = solve_with(solver),
-      scorer = vitals::model_graded_qa(scorer_chat = make_chat(), partial_credit = TRUE)
+      scorer = vitals::model_graded_qa(scorer_chat = make_chat(model = grader_model), partial_credit = TRUE)
     )
     task$eval(view = FALSE)
     s <- task$get_samples()
@@ -162,7 +170,7 @@ run_qa <- function(store, g) {
   })
 }
 
-results <- list(model = model, effort = effort,
+results <- list(model = model, qa_model = qa_model, grader_model = grader_model, effort = effort,
   resolve = c(low = getOption("mycelium.resolve_low", 0.75), high = getOption("mycelium.resolve_high", 0.92)))
 if (nzchar(Sys.getenv("MYC_EVAL_DRY"))) {
   store <- build_store(embed = NULL)
@@ -182,7 +190,7 @@ if ("graph" %in% steps) {
   unlink(graph_path)
   g <- myc_graph(store, schema, chat = make_chat(), backend = myc_backend_duckdb(path = graph_path))
   results$compile <- unclass(myc_compile(g, time = doc_time))
-  add_memory(store, g)
+  results$memory_failed <- add_memory(store, g)
 } else {
   store <- ragnar::ragnar_store_connect(store_path)
   g <- myc_graph(store, chat = make_chat(), backend = myc_backend_duckdb(path = graph_path))

@@ -175,7 +175,7 @@ add_note(as.Date("2026-09-15"), "Q4 planning", paste(c(
   sprintf("| %s | %s |", vapply(sheet$from, name_of, ""), pname[sheet$to])), collapse = "\n"))
 
 # Background notes that name things without stating a fact in the schema.
-for (k in 1:60) {
+for (k in 1:20) {
   add_note(rand_day(start, end), "Team notes", sample(c(
     sprintf("%s asked for a copy of last year's slides on %s.", sample(staff, 1), sample(client_names, 1)),
     sprintf("Lunch with the %s team was rescheduled. Nothing else to report.", sample(client_names, 1)),
