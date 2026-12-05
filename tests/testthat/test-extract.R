@@ -50,3 +50,23 @@ test_that("prompts can be overridden by option", {
   withr::local_options(mycelium.prompt_dir = dir)
   expect_match(render_prompt("extract", text = "hi"), "custom hi")
 })
+
+test_that("the extraction schema has no optional fields of its own, however many relations", {
+  # The API allows at most 24 optional parameters in a schema; a schema with six
+  # relations used to have 28.
+  optional <- function(t) {
+    own <- if (isFALSE(t@required)) 1 else 0
+    kids <- if (S7::S7_inherits(t, ellmer::TypeObject)) t@properties
+      else if (S7::S7_inherits(t, ellmer::TypeArray)) list(t@items) else list()
+    own + sum(vapply(kids, optional, 0))
+  }
+  rels <- stats::setNames(rep(list(myc_relation("Client", "Study")), 12), paste0("R", 1:12))
+  s <- myc_schema(test_schema()@entities, rels)
+  # Only the schema's own optional fields remain: Client's industry.
+  expect_equal(optional(extraction_type(s)), 1)
+  # Unknown dates come back empty, and mean unknown.
+  raw <- client_study("R1", "Acme", "Tracker", "Acme has Tracker.", valid_from = "", valid_to = "", ended = FALSE)
+  x <- parse_extraction(raw, s, "Acme has Tracker.", as_utc("2026-02-01"))$facts
+  expect_equal(x$valid_from, as_utc("2026-02-01"))
+  expect_true(is.na(x$valid_to))
+})
