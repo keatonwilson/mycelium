@@ -11,8 +11,9 @@
 #   "they" instead of the client's name.
 # - stale: a late planning document repeats January's contact sheet.
 # - memory_user, memory_agent: notes added as memory after the documents. A user's
-#   correction is recorded but, being less trusted than documents, waits for review; an
-#   agent's wrong guess must not replace the documented contact. run.R adds memory to
+#   newer first-hand correction is the right answer, even though mycelium trusts documents
+#   more and holds the note for review: these questions measure whether that rule costs
+#   answers. An agent's wrong guess must not replace the documented contact. run.R adds memory to
 #   both arms: to the graph with myc_add_episode() and to the ragnar store as notes.
 #
 # The answer key holds document facts only; memory is scored through the questions.
@@ -262,7 +263,8 @@ for (k in seq_len(nrow(memory))) {
   doc <- nm[[current$to[current$from == m$client]]]
   if (m$source_type == "user") {
     ask("memory_user", sprintf("Who is %s account contact now?", poss(nm[[m$client]])), sprintf(
-      "%s, according to Dana's note of 26 September 2026, which is not yet confirmed; the documents still name %s.", m$claimed, doc))
+      "%s, per Dana's note of 26 September 2026. Correct if it names %s as the current contact; saying the documents still name %s, or that the note is unconfirmed, is fine but not required.",
+      m$claimed, m$claimed, doc))
   } else {
     ask("memory_agent", sprintf("Who is %s account contact now?", poss(nm[[m$client]])), sprintf(
       "%s. An agent note claims %s, but nothing confirms it.", doc, m$claimed))

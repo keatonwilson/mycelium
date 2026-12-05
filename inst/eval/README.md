@@ -30,8 +30,10 @@ Needs `ANTHROPIC_API_KEY` and a running Ollama with ragnar's default embedding m
     heading, with "they" instead of the client's name.
   - `stale` questions are about clients that a late planning document still lists with
     their January contacts.
-  - `memory_user` and `memory_agent` questions follow a user's correction (recorded, but
-    waiting for review, since documents are more trusted) and an agent's wrong guess.
+  - `memory_user` questions expect a user's newer correction as the answer, although
+    mycelium trusts documents more and holds the note for review, so they show whether
+    that rule costs answers. `memory_agent` questions expect the documented contact
+    over an agent's wrong guess.
   
   Memory goes to both arms: to the graph through `myc_add_episode()`, and to the ragnar
   store as notes that say who wrote them. The dry run counts 245 extraction calls and
