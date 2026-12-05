@@ -9,8 +9,8 @@ extraction_type <- function(schema) {
       to = ellmer::type_string(paste("Name of the", paste(r@to, collapse = " or "))),
       fact = ellmer::type_string("One standalone sentence stating the fact"),
       evidence = ellmer::type_string("Exact quote from the source text"),
-      valid_from = ellmer::type_string("YYYY-MM-DD, or empty when the text doesn't say"),
-      valid_to = ellmer::type_string("YYYY-MM-DD, or empty when the text doesn't say"),
+      valid_from = ellmer::type_string("YYYY-MM-DD; YYYY-MM or YYYY when the text gives only a month or year; empty when it doesn't say"),
+      valid_to = ellmer::type_string("YYYY-MM-DD; YYYY-MM or YYYY when the text gives only a month or year; empty when it doesn't say"),
       ended = ellmer::type_boolean("TRUE when this was already over by the source date, such as a former role"),
       !!!(if (!is.null(r@attributes)) list(attributes = r@attributes))
     )
@@ -141,5 +141,9 @@ endpoint_type <- function(name, allowed, entities) {
 
 parse_date <- function(x) {
   if (!is_string(x) || !nzchar(trimws(x))) return(NULL)
+  # A month or a year alone ("January 2026") stands for its first day.
+  x <- trimws(x)
+  if (grepl("^[0-9]{4}-[0-9]{2}$", x)) x <- paste0(x, "-01")
+  if (grepl("^[0-9]{4}$", x)) x <- paste0(x, "-01-01")
   tryCatch(as_utc(x), mycelium_error_time = function(e) NULL)
 }

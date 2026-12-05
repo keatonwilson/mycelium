@@ -43,8 +43,8 @@ schema <- myc_schema(
   relations = list(
     COMMISSIONED = myc_relation("Client", "Study", "The client ordered the study"),
     CONTACT = myc_relation("Client", "Person", "The person is the client's account contact", one_per = "from"),
-    LEADS = myc_relation("Person", "Study", "The person leads the study for the research team"),
-    FIELDED_BY = myc_relation("Study", "Vendor", "The vendor runs the study's fieldwork"),
+    LEADS = myc_relation("Person", "Study", "The person leads the study for the research team", one_per = "to"),
+    FIELDED_BY = myc_relation("Study", "Vendor", "The vendor runs the study's fieldwork", one_per = "from"),
     PAUSED = myc_relation("Client", "Study", "The client paused the study"),
     RESUMED = myc_relation("Client", "Study", "The client resumed a paused study")
   )

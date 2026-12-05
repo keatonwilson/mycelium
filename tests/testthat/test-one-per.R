@@ -92,3 +92,18 @@ test_that("the extraction prompt asks for full names and the right organization"
   expect_match(p, "full name")
   expect_match(p, "business unit")
 })
+
+test_that("a month or year stands for its first day, so an old sheet doesn't replace newer values", {
+  s <- one_schema()
+  for (d in c("2026-01", "2026")) {
+    x <- parse_extraction(contact("Acme", "J. Rivera", RIV, valid_from = d), s, "x", as_utc("2026-09-15"))$facts
+    expect_equal(x$valid_from, as_utc("2026-01-01"))
+  }
+  # A September document repeats January's contact: older news, so Chen stays current.
+  g <- one_graph()
+  put(g, "document", "L. Chen", "2026-03-01", CHEN)
+  put(g, "document", "J. Rivera", "2026-09-15", RIV, valid_from = "2026-01")
+  x <- facts(g)
+  expect_equal(x$status[x$fact == CHEN], "current")
+  expect_equal(x$valid_to[x$fact == RIV], as_utc("2026-03-01"))
+})
