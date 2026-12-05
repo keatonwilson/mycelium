@@ -6,6 +6,8 @@
 \alias{mycelium-package}
 \title{mycelium: Temporal Knowledge Graphs as Agent Context}
 \description{
+\if{html}{\figure{logo.svg}{options: style='float: right' alt='logo' width='120'}}
+
 Builds temporal knowledge graphs on top of 'ragnar' stores, so agents can ask what is known about an entity now, how it connects to others and what changed. Facts carry validity windows, provenance and trust signals, and can be curated by people and agents with an audit log.
 }
 \seealso{

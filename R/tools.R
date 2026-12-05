@@ -13,7 +13,10 @@
 #' @param chat An ellmer chat.
 #' @returns `myc_tools()` returns a list of ellmer tools. `myc_register_tools()` returns
 #'   `chat` invisibly. `myc_mcp_server()` serves the tools and doesn't return; it must
-#'   run in a non-interactive R process, which holds the graph's write lock.
+#'   run in a non-interactive R process, which holds the graph's write lock. MCP clients
+#'   wait only a few seconds for a server to start, and by default duckdb downloads its
+#'   extensions again in every new R process; create `~/.duckdb`, or set
+#'   `DUCKDB_R_HOME`, so they are kept and the server starts in about a second.
 #' @export
 myc_tools <- function(g, write = FALSE, curate = FALSE, agent = "agent", max_tokens = 1500) {
   actor <- myc_actor(paste0("agent:", agent))

@@ -56,22 +56,29 @@ resume after a credit failure, which retried only the failed chunks.
 
 **Next:**
 
-1. Rerun the SEC example (`inst/examples/sec-8k.R`) to confirm two fixes made with
-   mocked tests on 4 December, then update the article's output. The prompt now resolves
-   "as of the Effective Date" and leaves an ending announced for later open, so Tan's
-   start closes Intel's co-CEOs on 18 March, not 14 March. (A same-chunk successor
-   fallback was tried and dropped: it reopened roles already over.) `CEO_OF`
-   now uses `one_per = c("from", "to")`. Niccol's Chipotle role wasn't described as
-   past (the filing says he "currently serves"), so his Starbucks post is what closes it.
-2. An eval where the graph should change answers: long documents, many more notes than
-   a search returns, sources that contradict each other, and agent memory.
-3. A live commons chat (verification step 5), and the MCP server with a real client.
+1. Finish the SEC rerun (`inst/examples/sec-8k.R`), then update the article's output.
+   The 5 December run stopped at the API key's usage limit (access returns
+   2027-01-01) after 47 of 173 chunks ($2.21); compiling again retries only the rest.
+   Niccol is confirmed: his Chipotle CEO role now ends on 2024-09-09, closed by
+   `one_per = c("from", "to")`. Intel is not yet checked: the prompt now resolves "as of
+   the Effective Date" and leaves an ending announced for later open, so Tan's start
+   should close the co-CEOs on 18 March, not 14 March. (A same-chunk successor fallback
+   was tried and dropped: it reopened roles already over.)
+2. Run the graph eval (`inst/eval/make-graph.R`, about $10–12; see `inst/eval`).
+   `memory_user` questions expect a user's newer correction, so they measure whether
+   holding it for review behind documents costs answers.
+3. A live commons chat (verification step 5). The MCP server was checked on 5 December
+   with mcptools' client against the partial SEC graph: tools, schemas, an agent
+   retraction becoming a proposal, and the lock. Startup needs duckdb extensions kept
+   (`~/.duckdb` or `DUCKDB_R_HOME`): downloading them in every process took 34–54 s,
+   longer than the client waits, and one download stalled for 18 minutes.
 4. Add the `CODECOV_TOKEN` secret; turn on GitHub Pages from `gh-pages` once the fixed
    pkgdown workflow has deployed (it wrote into `docs/` before).
-5. PR #1 is merged to `main` without the third review; run one over `main`.
+5. A whole-package review of `main`. The 5 December review covered only the new
+   changes.
 6. Smaller: a relation can't yet mark only some values as one at a time (co-CEOs show
-   as contested); three small cleanups from the second review are deferred (a duplicated
-   query, inline log updates, `attribute_rows()` computed twice).
+   as contested). mcptools reports the server as "R mcptools server … information about
+   a running R session", and `mcp_server()` has no way to change that.
 
 ## 1. Corrections to the handoff
 
