@@ -97,9 +97,12 @@ myc_compile <- function(g, time = NULL, limit = Inf, dry_run = FALSE, max_active
   }, .progress = length(waves) > 1)))
   errors <- purrr::compact(purrr::map(results, "error"))
   if (length(errors) > 0) {
+    # Only one failure per wave carries the API's reason; show that one when there is one.
+    err <- purrr::detect(errors, \(e) !is.null(e$parent)) %||% errors[[1]]
+    why <- if (!is.null(err$parent)) conditionMessage(err$parent) else conditionMessage(err)
     cli::cli_warn(c(
       "{length(errors)} of {length(results)} chunk{?s} failed and will be retried next time.",
-      x = "First error: {conditionMessage(errors[[1]])}"
+      x = "First error: {why}"
     ))
   }
   invisible(new_summary(purrr::map(results, "result"), length(errors)))
@@ -285,9 +288,10 @@ settle_challenges <- function(con, id, from, ep, now) {
   })
 }
 
-decide_log <- function(con, action_id, state, actor, reason, now) {
-  DBI::dbExecute(con, "UPDATE myc_curation_log SET state = ?, decided_at = ?, decided_by = ?, reason = coalesce(?, reason) WHERE action_id = ?",
-    params = list(state, now, actor, reason, action_id))
+decide_log <- function(con, action_id, state, actor, reason, now, payload = NULL) {
+  DBI::dbExecute(con, "UPDATE myc_curation_log SET state = ?, decided_at = ?, decided_by = ?, reason = coalesce(?, reason),
+    payload = coalesce(?::JSON, payload) WHERE action_id = ?",
+    params = list(state, now, actor, reason %||% NA_character_, if (is.null(payload)) NA_character_ else to_json(payload), action_id))
 }
 
 write_support <- function(con, edge_id, f, ep) {

@@ -46,8 +46,7 @@ is_conflict <- function(x) {
   x$json != w$json & (lower | tied)
 }
 
-attribute_conflicts <- function(g) {
-  x <- attribute_rows(g)
+attribute_conflicts <- function(x) {
   hit <- x[x$status == "conflict", ]
   tibble(
     reason = rep("attribute_conflict", nrow(hit)), id = hit$attribute_id,

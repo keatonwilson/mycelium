@@ -112,3 +112,12 @@ test_that("limit caps the number of chunks", {
   local_llm(list("number" = ext(1)), judge = no_contra)
   expect_equal(myc_compile(g, limit = 2)$episodes, 2)
 })
+
+test_that("compile's warning gives the API's reason when a failure has one", {
+  store <- local_store()
+  for (i in 1:3) add_doc(store, long(i), paste0(i, ".md"))
+  g <- local_graph(store)
+  local_llm(judge = no_contra)
+  local_mocked_bindings(llm_extract = function(chat, prompts, ...) list(NULL, NULL, simpleError("HTTP 529 Overloaded")))
+  expect_warning(myc_compile(g), "529 Overloaded")
+})

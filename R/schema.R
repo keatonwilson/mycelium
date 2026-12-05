@@ -26,7 +26,8 @@ myc_schema_class <- new_class("myc_schema", properties = list(
 #'   CEO at a time. A new value then closes the previous one, following the usual trust
 #'   rules, without relying on the model to call them contradictory, and restating the
 #'   same pair counts as the same fact. Two values starting the same day are both
-#'   marked contested. `NULL` (the default) allows several at once.
+#'   marked contested. `c("from", "to")` holds at both ends: a company has one CEO and a
+#'   person is CEO of one company. `NULL` (the default) allows several at once.
 #' @returns A schema or relation object.
 #' @export
 #' @examples
@@ -72,9 +73,12 @@ myc_relation <- function(from, to, description = NULL, attributes = NULL, one_pe
     myc_abort("{.arg from} and {.arg to} must be entity type names.", "schema")
   }
   if (!is.null(attributes)) type_to_list(attributes)
-  if (!is.null(one_per) && !(is_string(one_per) && one_per %in% c("from", "to"))) {
-    myc_abort("{.arg one_per} must be {.val from}, {.val to} or NULL.", "schema")
+  if (!is.null(one_per) && !(is_character(one_per) && length(one_per) > 0 &&
+    all(one_per %in% c("from", "to")) && !anyDuplicated(one_per))) {
+    myc_abort("{.arg one_per} must be {.val from}, {.val to}, both, or NULL.", "schema")
   }
+  # One order, so the schema hash doesn't depend on how the ends were listed.
+  if (!is.null(one_per)) one_per <- intersect(c("from", "to"), one_per)
   myc_relation_class(from = from, to = to, description = description, attributes = attributes, one_per = one_per)
 }
 
@@ -137,7 +141,8 @@ schema_from_json <- function(json) {
     purrr::map(x$relations, function(r) {
       myc_relation(
         as.character(unlist(r$from)), as.character(unlist(r$to)), r$description,
-        if (!is.null(r$attributes)) type_from_list(r$attributes), r$one_per
+        if (!is.null(r$attributes)) type_from_list(r$attributes),
+        if (!is.null(r$one_per)) as.character(unlist(r$one_per))
       )
     })
   )

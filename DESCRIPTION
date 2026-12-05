@@ -12,7 +12,7 @@ Depends: R (>= 4.3.0)
 Imports: 
     cli, DBI, dbplyr, dplyr, duckdb (>= 1.5.4.2), ellmer (>= 0.5.1), jsonlite,
     purrr (>= 1.0.0), ragnar (>= 0.4.0), rlang (>= 1.1.0), S7 (>= 0.2.0), tibble
-Suggests: commons (>= 0.2.0), igraph, knitr, mcptools (>= 1.0.3), rmarkdown, testthat (>= 3.2.0),
+Suggests: callr, commons (>= 0.2.0), igraph, knitr, mcptools (>= 1.0.3), rmarkdown, testthat (>= 3.2.0),
     tidygraph, withr
 VignetteBuilder: knitr
 Config/testthat/edition: 3

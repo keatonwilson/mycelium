@@ -1,5 +1,7 @@
+# Every field is required, with "" and FALSE meaning unknown: the API limits a schema to
+# 24 optional fields, which a schema with six relations used to exceed.
 extraction_type <- function(schema) {
-  entities <- purrr::map(schema@entities, \(t) ellmer::type_array(t, required = FALSE))
+  entities <- purrr::map(schema@entities, \(t) ellmer::type_array(t))
   relations <- purrr::map(schema@relations, function(r) {
     item <- ellmer::type_object(
       .description = NULL,
@@ -7,12 +9,12 @@ extraction_type <- function(schema) {
       to = ellmer::type_string(paste("Name of the", paste(r@to, collapse = " or "))),
       fact = ellmer::type_string("One standalone sentence stating the fact"),
       evidence = ellmer::type_string("Exact quote from the source text"),
-      valid_from = ellmer::type_string("YYYY-MM-DD", required = FALSE),
-      valid_to = ellmer::type_string("YYYY-MM-DD", required = FALSE),
-      ended = ellmer::type_boolean("TRUE when the text says this is no longer true, such as a former role", required = FALSE),
+      valid_from = ellmer::type_string("YYYY-MM-DD; YYYY-MM or YYYY when the text gives only a month or year; empty when it doesn't say"),
+      valid_to = ellmer::type_string("YYYY-MM-DD; YYYY-MM or YYYY when the text gives only a month or year; empty when it doesn't say"),
+      ended = ellmer::type_boolean("TRUE when this was already over by the source date, such as a former role"),
       !!!(if (!is.null(r@attributes)) list(attributes = r@attributes))
     )
-    ellmer::type_array(item, r@description, required = FALSE)
+    ellmer::type_array(item, r@description)
   })
   ellmer::type_object(.description = NULL, !!!entities, !!!relations)
 }
@@ -21,7 +23,8 @@ schema_text <- function(schema) {
   rel <- purrr::imap_chr(schema@relations, function(r, nm) {
     paste0("- ", nm, ": ", paste(r@from, collapse = "/"), " -> ", paste(r@to, collapse = "/"),
       if (!is.null(r@description)) paste0(" (", r@description, ")"),
-      if (!is.null(r@one_per)) paste0("; one at a time for each ", paste(S7::prop(r, r@one_per), collapse = "/")))
+      if (!is.null(r@one_per)) paste0("; one at a time for each ",
+        paste(purrr::map_chr(r@one_per, \(end) paste(S7::prop(r, end), collapse = "/")), collapse = ", and for each ")))
   })
   paste(c(paste("Entity types:", paste(names(schema@entities), collapse = ", ")), rel), collapse = "\n")
 }
@@ -70,6 +73,9 @@ empty_facts <- function() {
 }
 
 parse_extraction <- function(raw, schema, content, time) {
+  if (inherits(raw, "error")) {
+    myc_abort("The model call failed.", "extract", parent = raw)
+  }
   if (!is.list(raw)) {
     myc_abort("The model returned no usable extraction.", "extract")
   }
@@ -134,6 +140,10 @@ endpoint_type <- function(name, allowed, entities) {
 }
 
 parse_date <- function(x) {
-  if (!is_string(x)) return(NULL)
+  if (!is_string(x) || !nzchar(trimws(x))) return(NULL)
+  # A month or a year alone ("January 2026") stands for its first day.
+  x <- trimws(x)
+  if (grepl("^[0-9]{4}-[0-9]{2}$", x)) x <- paste0(x, "-01")
+  if (grepl("^[0-9]{4}$", x)) x <- paste0(x, "-01-01")
   tryCatch(as_utc(x), mycelium_error_time = function(e) NULL)
 }
