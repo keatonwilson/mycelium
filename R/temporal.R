@@ -85,7 +85,7 @@ decide_fact <- function(g, f, tier, prior = prior_facts(f[0, ], tier)) {
     open <- live & !cand$expired & cand$relation == f$relation
     same <- which(open & same_pair)
     if (length(same) > 0) return(support(same))
-    anchor <- if (one == "to") cand$to_id == f$to_id else cand$from_id == f$from_id
+    anchor <- ("to" %in% one & cand$to_id == f$to_id) | ("from" %in% one & cand$from_id == f$from_id)
     forced <- which(open & anchor)
   }
   if (nrow(cand) == 0) return(list())

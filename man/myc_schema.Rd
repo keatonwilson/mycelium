@@ -25,7 +25,8 @@ that end: \code{myc_relation("Person", "Company", one_per = "to")} says a compan
 CEO at a time. A new value then closes the previous one, following the usual trust
 rules, without relying on the model to call them contradictory, and restating the
 same pair counts as the same fact. Two values starting the same day are both
-marked contested. \code{NULL} (the default) allows several at once.}
+marked contested. \code{c("from", "to")} holds at both ends: a company has one CEO and a
+person is CEO of one company. \code{NULL} (the default) allows several at once.}
 }
 \value{
 A schema or relation object.
