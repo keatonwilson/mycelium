@@ -207,8 +207,7 @@ apply_action <- function(g, action, args, actor, reason, proposal = NULL) {
     if (is.null(proposal)) {
       write_action(con, action, target$type, target$ids, payload, actor, reason, "applied")
     } else {
-      DBI::dbExecute(con, "UPDATE myc_curation_log SET payload = ?, state = 'applied', decided_at = ?, decided_by = ?, reason = coalesce(?, reason) WHERE action_id = ?",
-        params = list(to_json(payload), now, actor, reason %||% NA_character_, proposal))
+      decide_log(con, proposal, "applied", actor, reason, now, payload)
       proposal
     }
   })
@@ -445,8 +444,7 @@ myc_decide <- function(g, action_id, approve, reason = NULL, actor = myc_actor()
     apply_action(g, x$action, args, actor, reason, proposal = action_id)
   } else {
     with_txn(g@con, {
-      DBI::dbExecute(g@con, "UPDATE myc_curation_log SET state = 'rejected', decided_at = ?, decided_by = ?, reason = coalesce(?, reason) WHERE action_id = ?",
-        params = list(now_utc(), actor, reason %||% NA_character_, action_id))
+      decide_log(g@con, action_id, "rejected", actor, reason, now_utc())
       # The challenge failed: the older fact stands, the challenger stays flagged.
       if (x$action == "supersede") clear_contest(g@con, args$old, action_id)
     })
@@ -477,8 +475,7 @@ myc_undo <- function(g, action_id, reason = NULL, actor = myc_actor()) {
       myc_abort(c("Undoing {.val {action_id}} would remove something a later change uses.", i = "Undo later actions first."), "undo")
     }
     meta_set(g@con, "fts_dirty", TRUE)
-    DBI::dbExecute(g@con, "UPDATE myc_curation_log SET state = 'undone', decided_at = ?, decided_by = ?, reason = coalesce(?, reason) WHERE action_id = ?",
-      params = list(now_utc(), actor, reason %||% NA_character_, action_id))
+    decide_log(g@con, action_id, "undone", actor, reason, now_utc())
   })
   invisible(action_id)
 }

@@ -285,9 +285,10 @@ settle_challenges <- function(con, id, from, ep, now) {
   })
 }
 
-decide_log <- function(con, action_id, state, actor, reason, now) {
-  DBI::dbExecute(con, "UPDATE myc_curation_log SET state = ?, decided_at = ?, decided_by = ?, reason = coalesce(?, reason) WHERE action_id = ?",
-    params = list(state, now, actor, reason, action_id))
+decide_log <- function(con, action_id, state, actor, reason, now, payload = NULL) {
+  DBI::dbExecute(con, "UPDATE myc_curation_log SET state = ?, decided_at = ?, decided_by = ?, reason = coalesce(?, reason),
+    payload = coalesce(?::JSON, payload) WHERE action_id = ?",
+    params = list(state, now, actor, reason %||% NA_character_, if (is.null(payload)) NA_character_ else to_json(payload), action_id))
 }
 
 write_support <- function(con, edge_id, f, ep) {
