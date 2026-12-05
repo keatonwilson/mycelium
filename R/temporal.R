@@ -1,12 +1,15 @@
 tiers <- c("agent", "user", "document", "human_verified")
 tier_rank <- function(x) match(x, tiers)
+# Who may displace whom. Users and documents share a rung, so between them the newer claim
+# wins and a user's correction replaces older document text; agents never displace either.
+authority <- function(x) tier_rank(x) - (x == "document")
 
 # What a contradiction between a new and an existing fact means. Pure: the model says
 # that two facts conflict, this decides which one gives way.
 edge_outcome <- function(new_tier, old_tier, new_from, old_from, new_to = NA, old_to = NA) {
   if (!is.na(old_to) && old_to <= new_from) return("none")
   if (!is.na(new_to) && new_to <= old_from) return("none")
-  if (tier_rank(new_tier) < tier_rank(old_tier)) return("contest")
+  if (authority(new_tier) < authority(old_tier)) return("contest")
   if (new_from > old_from) return("close_old")
   if (new_from < old_from) return("close_new")
   "contest"

@@ -172,3 +172,13 @@ test_that("agent support doesn't hide that a document fact lost its document", {
   sync_orphans(g, character())
   expect_true("source_removed" %in% myc_review_queue(g)$reason)
 })
+
+test_that("between a user and a document the newer claim wins", {
+  g <- local_graph()
+  say(g, "Pharma", "document", "2026-01-01")
+  say(g, "Biotech", "user", "2026-03-01")
+  expect_equal(industry(g), "Biotech")
+  say(g, "Retail", "user", "2025-06-01")
+  expect_equal(industry(g), "Biotech")
+  expect_equal(nrow(conflicts(g)), 0)
+})

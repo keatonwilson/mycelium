@@ -10,7 +10,7 @@ Package location: `~/Projects/mycelium`, remote `keatonwilson/mycelium` (public)
 
 ### Decided with Keaton while planning
 
-1. **Authority:** a fact auto-supersedes only facts of equal or lower tier (`human_verified > document > user > agent`). **Revised 2026-11-30:** a lower-tier claim is recorded, flagged and queued, and never changes the status of a higher-tier one. Same-tier, same-date conflicts flag both.
+1. **Authority:** a fact auto-supersedes only facts of equal or lower tier (`human_verified > document > user > agent`). **Revised 2026-11-30:** a lower-tier claim is recorded, flagged and queued, and never changes the status of a higher-tier one. Same-tier, same-date conflicts flag both. **Revised 2026-12-05:** user and document share a rung for displacement (`authority()`), so the newer of the two wins; a user correction closes an older document fact.
 2. **Grounding:** extraction returns a verbatim quote, and code checks that it occurs in the source. Ungrounded facts stay in the graph but aren't exported to commons until a person confirms them.
 3. **Storage:** the graph defaults to a separate file, `<store>.mycelium.duckdb`. Co-location is opt-in.
 

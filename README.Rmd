@@ -118,8 +118,10 @@ date. A newer fact closes an older one; older news arriving late doesn't.
 myc_edges(g, as_of = "2025-06-01")
 ```
 
-**Trust.** Each fact records whether a document, a user or an agent said it. A less
-trusted claim never changes a more trusted fact; disagreements go to a review queue.
+**Trust.** Each fact records whether a document, a user or an agent said it. An agent's
+claim never changes a fact from a person or a document, and nothing changes a
+human-verified fact; disagreements go to a review queue. Between a user and a document,
+the newer claim wins.
 
 ```{r}
 myc_review_queue(g)

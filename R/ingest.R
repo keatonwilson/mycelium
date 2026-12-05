@@ -258,7 +258,7 @@ write_fact <- function(con, f, decision, ep, now) {
 # A less trusted claim is flagged and queued, and never changes a more trusted one.
 contest <- function(con, new, old, actor, reason = "Contradicts a fact it isn't trusted enough, or recent enough, to replace.") {
   tier <- function(id) DBI::dbGetQuery(con, "SELECT source_tier FROM myc_edges WHERE edge_id = ?", params = list(id))$source_tier
-  if (tier_rank(tier(old)) <= tier_rank(tier(new))) {
+  if (authority(tier(old)) <= authority(tier(new))) {
     DBI::dbExecute(con, "UPDATE myc_edges SET contested = TRUE WHERE edge_id = ?", params = list(old))
   }
   write_action(con, "supersede", "edge", c(new, old), list(new = new, old = old), actor, reason, "proposed")
