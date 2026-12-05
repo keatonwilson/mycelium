@@ -56,16 +56,19 @@ resume after a credit failure, which retried only the failed chunks.
 
 **Next:**
 
-1. End announced roles when the successor starts, not on the filing date (Intel's
-   co-CEOs end 14 March instead of 18 March).
-2. Biographies leave old roles open (Niccol is still Chipotle's CEO): close roles the
-   text describes as past even without a date, or drop them.
-3. An eval where the graph should change answers: long documents, many more notes than
+1. Rerun the SEC example (`inst/examples/sec-8k.R`) to confirm two fixes made with
+   mocked tests on 4 December, then update the article's output. An ending with no
+   date now waits for a successor in the same text, and the prompt resolves "as of the
+   Effective Date", so Intel's co-CEOs should end on 18 March, not 14 March. `CEO_OF`
+   now uses `one_per = c("from", "to")`. Niccol's Chipotle role wasn't described as
+   past (the filing says he "currently serves"), so his Starbucks post is what closes it.
+2. An eval where the graph should change answers: long documents, many more notes than
    a search returns, sources that contradict each other, and agent memory.
-4. A live commons chat (verification step 5), and the MCP server with a real client.
-5. Push CI green on GitHub; add the `CODECOV_TOKEN` secret; publish the pkgdown site.
-6. Third fresh-context review of the branch, then merge to `main`.
-7. Smaller: a relation can't yet mark only some values as one at a time (co-CEOs show
+3. A live commons chat (verification step 5), and the MCP server with a real client.
+4. Add the `CODECOV_TOKEN` secret; turn on GitHub Pages from `gh-pages` once the fixed
+   pkgdown workflow has deployed (it wrote into `docs/` before).
+5. PR #1 is merged to `main` without the third review; run one over `main`.
+6. Smaller: a relation can't yet mark only some values as one at a time (co-CEOs show
    as contested); three small cleanups from the second review are deferred (a duplicated
    query, inline log updates, `attribute_rows()` computed twice).
 
