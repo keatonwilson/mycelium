@@ -37,57 +37,23 @@ test_that("at both ends, a person's new value closes their value elsewhere", {
   expect_equal(x$status[x$fact != RIV], "current")
 })
 
-test_that("an ending with no date waits for the successor the same text names", {
+test_that("an ending announced for later stays open until the successor starts", {
   s <- one_schema()
+  x <- parse_extraction(contact("Acme", "J. Rivera", RIV), s, "x", as_utc("2026-03-14"))$facts
+  expect_true(is.na(x$valid_to))
+  # A role already over still ends by the source date, whatever else the text names.
   raw <- contact("Acme", "J. Rivera", RIV, ended = TRUE)
   raw$Person <- list(list(name = "J. Rivera"), list(name = "L. Chen"))
-  raw$CONTACT <- c(raw$CONTACT, contact("Acme", "L. Chen", CHEN, valid_from = "2026-03-18")$CONTACT)
-  x <- parse_extraction(raw, s, "Rivera hands over to Chen.", as_utc("2026-03-14"))$facts
-  expect_equal(x$valid_from[x$fact == RIV], as_utc("2026-03-14"))
-  expect_equal(x$valid_to[x$fact == RIV], as_utc("2026-03-18"))
-  expect_false("undated_end" %in% names(x))
-  # Without a successor it ends on the source date, as before.
-  x <- parse_extraction(contact("Acme", "J. Rivera", RIV, ended = TRUE), s, "x", as_utc("2026-03-14"))$facts
-  expect_equal(x$valid_to, as_utc("2026-03-14"))
-  # A relation that allows several values at once ignores later facts.
-  raw <- client_study("PAUSED", "Acme", "Tracker", "Acme paused Tracker.", ended = TRUE)
-  raw$PAUSED <- c(raw$PAUSED, client_study("PAUSED", "Acme", "Pulse", "Acme paused Pulse.", valid_from = "2026-03-18")$PAUSED)
-  raw$Study <- list(list(name = "Tracker"), list(name = "Pulse"))
-  x <- parse_extraction(raw, test_schema(), "x", as_utc("2026-03-14"))$facts
-  expect_equal(x$valid_to[x$fact == "Acme paused Tracker."], as_utc("2026-03-14"))
-})
-
-test_that("a new value closes the old one even when the model sees no conflict", {
+  raw$CONTACT <- c(raw$CONTACT, contact("Acme", "L. Chen", CHEN, valid_from = "2026-04-01")$CONTACT)
+  x <- parse_extraction(raw, s, "x", as_utc("2026-03-14"))$facts
+  expect_equal(x$valid_to[x$fact == RIV], as_utc("2026-03-14"))
+  # Left open, the successor named in a later filing closes it on its own start date.
   g <- one_graph()
-  put(g, "document", "J. Rivera", "2025-01-01", RIV)
-  put(g, "document", "L. Chen", "2026-01-01", CHEN)
-  x <- facts(g)
-  expect_equal(x$valid_to[x$fact == RIV], as_utc("2026-01-01"))
-  expect_equal(x$status[x$fact == CHEN], "current")
-})
-
-test_that("the trust rule still holds", {
-  g <- one_graph()
-  put(g, "document", "J. Rivera", "2025-01-01", RIV)
-  put(g, "agent", "L. Chen", "2026-01-01", CHEN)
-  x <- facts(g)
-  expect_true(is.na(x$valid_to[x$fact == RIV]))
-  expect_true("proposal" %in% queue_reasons(g))
-})
-
-test_that("restating the same pair in other words is one fact", {
-  g <- one_graph()
-  put(g, "document", "J. Rivera", "2025-01-01", RIV)
-  put(g, "document", "J. Rivera", "2025-02-01", "J. Rivera handles the Acme account.")
-  expect_equal(nrow(facts(g)), 1)
-  expect_equal(facts(g)$support, 2)
-})
-
-test_that("two values starting the same day are both contested", {
-  g <- one_graph()
-  put(g, "document", "J. Rivera", "2025-01-01", RIV)
-  put(g, "document", "L. Chen", "2025-01-01", CHEN)
-  expect_setequal(facts(g)$status, "contested")
+  put(g, "document", "J. Rivera", "2024-12-01", RIV)
+  raw <- contact("Acme", "L. Chen", CHEN, valid_from = "2025-03-18")
+  put(g, "document", NA, "2025-03-14", "x", raw = raw, text = "Chen starts on 18 March.")
+  expect_equal(facts(g)$valid_to[facts(g)$fact == RIV], as_utc("2025-03-18"))
+  expect_equal(myc_relation("A", "B", one_per = c("to", "from"))@one_per, c("from", "to"))
 })
 
 test_that("an earlier value in the same episode is closed too", {

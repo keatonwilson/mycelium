@@ -43,12 +43,12 @@ myc_review_queue <- function(g) {
 # A person's note on an item dismisses it until something newer happens to it.
 sql_noted <- function(id, since) {
   paste0("EXISTS (SELECT 1 FROM myc_curation_log n WHERE n.action = 'annotate' AND n.state = 'applied'
-    AND n.actor LIKE 'human:%' AND n.target_ids::VARCHAR LIKE concat('%\"', ", id, ", '\"%') AND n.created_at >= ", since, ")")
+    AND n.actor LIKE 'human:%' AND contains(n.target_ids::VARCHAR, concat('\"', ", id, ", '\"')) AND n.created_at >= ", since, ")")
 }
 
 attribute_issues <- function(g, x) {
   gone <- x[x$status == "current" & x$episode_status %in% "orphaned" & x$source_tier != "human_verified", ]
-  noted <- DBI::dbGetQuery(g@con, paste("SELECT attribute_id FROM myc_attributes a WHERE",
+  noted <- if (any(x$restated)) DBI::dbGetQuery(g@con, paste("SELECT attribute_id FROM myc_attributes a WHERE",
     sql_noted("a.attribute_id", "a.recorded_at")))$attribute_id
   again <- x[x$restated & !x$attribute_id %in% noted, ]
   tibble(

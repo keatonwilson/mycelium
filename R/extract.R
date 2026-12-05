@@ -9,7 +9,7 @@ extraction_type <- function(schema) {
       evidence = ellmer::type_string("Exact quote from the source text"),
       valid_from = ellmer::type_string("YYYY-MM-DD", required = FALSE),
       valid_to = ellmer::type_string("YYYY-MM-DD", required = FALSE),
-      ended = ellmer::type_boolean("TRUE when the text says this is no longer true, such as a former role", required = FALSE),
+      ended = ellmer::type_boolean("TRUE when this was already over by the source date, such as a former role", required = FALSE),
       !!!(if (!is.null(r@attributes)) list(attributes = r@attributes))
     )
     ellmer::type_array(item, r@description, required = FALSE)
@@ -100,8 +100,7 @@ parse_extraction <- function(raw, schema, content, time) {
         else if (valid_to == valid_from) valid_to <- valid_to + 86400
       }
       # Said to be over, with no end date: over by the time the source was written.
-      undated_end <- is.null(valid_to) && isTRUE(f$ended)
-      if (undated_end) {
+      if (is.null(valid_to) && isTRUE(f$ended)) {
         valid_to <- time
         if (valid_from > valid_to) valid_from <- valid_to
       }
@@ -110,13 +109,11 @@ parse_extraction <- function(raw, schema, content, time) {
         relation = nm, from = trimws(f$from), from_type = from_type, to = trimws(f$to), to_type = to_type,
         fact = trimws(gsub("\\s+", " ", f$fact)), evidence = as.character(f$evidence %||% NA),
         grounded = is_grounded(f$evidence, content), valid_from = valid_from, valid_to = valid_to,
-        attributes = if (length(f$attributes)) to_json(f$attributes) else NA_character_,
-        undated_end = undated_end
+        attributes = if (length(f$attributes)) to_json(f$attributes) else NA_character_
       )
     }))
   }))
   if (nrow(facts) == 0) facts <- empty_facts()
-  facts <- end_at_successor(facts, schema)
   facts <- dplyr::distinct(facts, .data$relation, norm_name(.data$from), norm_name(.data$to), norm_name(.data$fact), .keep_all = TRUE)
   facts <- facts[names(empty_facts())]
 
@@ -124,21 +121,6 @@ parse_extraction <- function(raw, schema, content, time) {
   implied$norm <- norm_name(implied$name)
   entities <- dplyr::bind_rows(entities, dplyr::anti_join(implied, entities, by = c("type", "norm")))
   list(entities = dplyr::distinct(entities, .data$type, .data$norm, .keep_all = TRUE), facts = facts)
-}
-
-# An ending announced with no date ("will step down when the new CEO starts") ends when
-# a successor in the same text starts, for relations that hold one value at a time.
-end_at_successor <- function(facts, schema) {
-  for (i in which(facts[["undated_end"]] %in% TRUE)) {
-    one <- schema@relations[[facts$relation[[i]]]]@one_per
-    if (is.null(one)) next
-    anchor <- ("to" %in% one & norm_name(facts$to) == norm_name(facts$to[[i]])) |
-      ("from" %in% one & norm_name(facts$from) == norm_name(facts$from[[i]]))
-    later <- facts$valid_from[facts$relation == facts$relation[[i]] & anchor &
-      !facts$undated_end & facts$valid_from > facts$valid_to[[i]]]
-    if (length(later)) facts$valid_to[[i]] <- min(later)
-  }
-  facts
 }
 
 # An endpoint must be an extracted entity of an allowed type. If the model left it

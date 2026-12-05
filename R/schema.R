@@ -77,6 +77,8 @@ myc_relation <- function(from, to, description = NULL, attributes = NULL, one_pe
     all(one_per %in% c("from", "to")) && !anyDuplicated(one_per))) {
     myc_abort("{.arg one_per} must be {.val from}, {.val to}, both, or NULL.", "schema")
   }
+  # One order, so the schema hash doesn't depend on how the ends were listed.
+  if (!is.null(one_per)) one_per <- intersect(c("from", "to"), one_per)
   myc_relation_class(from = from, to = to, description = description, attributes = attributes, one_per = one_per)
 }
 

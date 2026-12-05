@@ -57,9 +57,10 @@ resume after a credit failure, which retried only the failed chunks.
 **Next:**
 
 1. Rerun the SEC example (`inst/examples/sec-8k.R`) to confirm two fixes made with
-   mocked tests on 4 December, then update the article's output. An ending with no
-   date now waits for a successor in the same text, and the prompt resolves "as of the
-   Effective Date", so Intel's co-CEOs should end on 18 March, not 14 March. `CEO_OF`
+   mocked tests on 4 December, then update the article's output. The prompt now resolves
+   "as of the Effective Date" and leaves an ending announced for later open, so Tan's
+   start closes Intel's co-CEOs on 18 March, not 14 March. (A same-chunk successor
+   fallback was tried and dropped: it reopened roles already over.) `CEO_OF`
    now uses `one_per = c("from", "to")`. Niccol's Chipotle role wasn't described as
    past (the filing says he "currently serves"), so his Starbucks post is what closes it.
 2. An eval where the graph should change answers: long documents, many more notes than
