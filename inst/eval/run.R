@@ -7,6 +7,8 @@
 # Ollama with ragnar's default embedding model. Settings come from environment variables:
 # MYC_EVAL_MODEL (claude-opus-5-5), MYC_EVAL_EFFORT (low), MYC_RESOLVE_LOW, MYC_RESOLVE_HIGH.
 # Costs about a few dollars per full run with the defaults; the report records the spend.
+# MYC_EVAL_DRY=1 prints the extraction calls and input tokens instead, with no model or
+# Ollama: it builds the store without embeddings.
 
 suppressMessages(pkgload::load_all(quiet = TRUE))
 `%||%` <- rlang::`%||%`
@@ -48,14 +50,30 @@ store_path <- file.path(out, "store.duckdb")
 graph_path <- file.path(out, "graph.duckdb")
 norm <- function(x) trimws(gsub("\\s+", " ", tolower(x)))
 
-build_store <- function() {
-  store <- ragnar::ragnar_store_create(store_path, embed = ragnar::embed_ollama(), overwrite = TRUE)
+build_store <- function(embed = ragnar::embed_ollama()) {
+  store <- ragnar::ragnar_store_create(store_path, embed = embed, overwrite = TRUE)
   for (f in sort(list.files(here("corpus"), full.names = TRUE))) {
     doc <- ragnar::MarkdownDocument(paste(readLines(f), collapse = "\n"), origin = basename(f))
     ragnar::ragnar_store_insert(store, ragnar::markdown_chunk(doc))
   }
   ragnar::ragnar_store_build_index(store)
   store
+}
+
+# Memory (memory.csv, if the set has one) is added after the documents, to both arms:
+# to the graph as user or agent memory, and to the ragnar store as notes saying who wrote
+# them. The store only gets it after compiling, so it is never extracted as a document.
+add_memory <- function(store, g) {
+  path <- here("memory.csv")
+  if (!file.exists(path)) return(invisible())
+  m <- utils::read.csv(path)
+  for (k in seq_len(nrow(m))) {
+    myc_add_episode(g, m$content[k], time = as.Date(m$time[k]), source_type = m$source_type[k], actor = m$actor[k])
+    doc <- ragnar::MarkdownDocument(paste0("# Note from ", m$actor[k], " (", m$source_type[k], " memory, ", m$time[k], ")\n\n", m$content[k]),
+      origin = sprintf("memory-%02d.md", k))
+    ragnar::ragnar_store_insert(store, ragnar::markdown_chunk(doc))
+  }
+  ragnar::ragnar_store_build_index(store)
 }
 
 # Each note's date is the start of its file name.
@@ -77,7 +95,8 @@ score_graph <- function(g) {
     unknown = ents$name[lengths(ents$gold) == 0]
   )
   e <- myc_edges(g, as_of = NULL)
-  e <- e[e$status != "retracted", ]
+  # The answer key holds document facts; memory is scored through the questions.
+  e <- e[e$status != "retracted" & e$source_tier %in% c("document", "human_verified"), ]
   pred <- unique(paste(e$relation, one[match(e$from_id, ents$entity_id)], one[match(e$to_id, ents$entity_id)]))
   gold <- paste(gold_x$relation, gold_x$from, gold_x$to)
   edges <- list(precision = mean(pred %in% gold), recall = mean(gold %in% pred),
@@ -93,6 +112,7 @@ score_graph <- function(g) {
   }))
   checks$got <- purrr::map2_lgl(checks$fact, checks$at, function(f, at) {
     now <- myc_edges(g, as_of = at)
+    now <- now[now$source_tier %in% c("document", "human_verified"), ]
     f %in% paste(now$relation, one[match(now$from_id, ents$entity_id)], one[match(now$to_id, ents$entity_id)])
   })
   temporal <- list(accuracy = mean(checks$got == checks$want), wrong = checks[checks$got != checks$want, ])
@@ -135,18 +155,34 @@ run_qa <- function(store, g) {
     )
     task$eval(view = FALSE)
     s <- task$get_samples()
-    list(accuracy = mean(s$score == "C") + 0.5 * mean(s$score == "P"),
+    points <- (s$score == "C") + 0.5 * (s$score == "P")
+    list(accuracy = mean(points),
+      by_kind = if (!is.null(questions$kind)) tapply(points, questions$kind, mean),
       wrong = tibble::tibble(id = questions$id, score = as.character(s$score), answer = s$result)[s$score != "C", ])
   })
 }
 
 results <- list(model = model, effort = effort,
   resolve = c(low = getOption("mycelium.resolve_low", 0.75), high = getOption("mycelium.resolve_high", 0.92)))
+if (nzchar(Sys.getenv("MYC_EVAL_DRY"))) {
+  store <- build_store(embed = NULL)
+  g <- myc_graph(store, schema, backend = myc_backend_duckdb(path = graph_path))
+  dry <- myc_compile(g, dry_run = TRUE)
+  n_q <- nrow(utils::read.csv(here("questions.csv")))
+  n_m <- if (file.exists(here("memory.csv"))) nrow(utils::read.csv(here("memory.csv"))) else 0
+  cat(sprintf("Compile: %d extraction calls, about %s input tokens, plus resolution and comparison calls.\n",
+    dry$calls, format(dry$est_input_tokens, big.mark = ",")))
+  cat(sprintf("Memory: %d episodes. Q&A: %d questions, each asked twice and graded twice.\n", n_m, n_q))
+  myc_close(g)
+  unlink(c(store_path, graph_path))
+  quit(save = "no")
+}
 if ("graph" %in% steps) {
   store <- build_store()
   unlink(graph_path)
   g <- myc_graph(store, schema, chat = make_chat(), backend = myc_backend_duckdb(path = graph_path))
   results$compile <- unclass(myc_compile(g, time = doc_time))
+  add_memory(store, g)
 } else {
   store <- ragnar::ragnar_store_connect(store_path)
   g <- myc_graph(store, chat = make_chat(), backend = myc_backend_duckdb(path = graph_path))

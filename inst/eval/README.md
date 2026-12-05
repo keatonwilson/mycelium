@@ -8,6 +8,9 @@ mycelium's tools. A model grades the answers (vitals, partial credit counts half
 Rscript inst/eval/run.R inst/eval/results/run1                 # the 20-note corpus
 Rscript inst/eval/make-hard.R                                  # generate the harder corpus
 MYC_EVAL_SET=hard Rscript inst/eval/run.R inst/eval/results/hard
+Rscript inst/eval/make-graph.R                                 # generate the graph corpus
+MYC_EVAL_SET=graph MYC_EVAL_DRY=1 Rscript inst/eval/run.R /tmp/dry   # free: calls and tokens
+MYC_EVAL_SET=graph Rscript inst/eval/run.R inst/eval/results/graph
 ```
 
 Needs `ANTHROPIC_API_KEY` and a running Ollama with ragnar's default embedding model.
@@ -19,6 +22,21 @@ Needs `ANTHROPIC_API_KEY` and a running Ollama with ragnar's default embedding m
 - `make-hard.R`: a seeded generator for 114 notes about 12 clients, 69 entities and 133
   facts, with confusable client names, repeated changes and late news. Its answer key
   is built from the same timeline.
+- `make-graph.R`: a seeded generator for the cases where the graph should change the
+  answer. It writes 201 notes and 6 memory notes about 20 clients (313 facts) and 61
+  questions, each tagged with a `kind` and scored separately:
+  - `count`, `list` and `hop` need more notes than a search returns.
+  - `long` facts appear only in quarterly reviews of about 2,000 words, under a client
+    heading, with "they" instead of the client's name.
+  - `stale` questions are about clients that a late planning document still lists with
+    their January contacts.
+  - `memory_user` and `memory_agent` questions follow a user's correction (recorded, but
+    waiting for review, since documents are more trusted) and an agent's wrong guess.
+  
+  Memory goes to both arms: to the graph through `myc_add_episode()`, and to the ragnar
+  store as notes that say who wrote them. The dry run counts 245 extraction calls and
+  about 139k input tokens; with the hard corpus as a guide, a full run should cost about
+  $10–12.
 
 ## Results, December 2026
 

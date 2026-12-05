@@ -9,3 +9,4 @@ tests/testthat/testthat-problems.rds
 inst/eval/results/
 site/
 inst/eval/hard/
+inst/eval/graph/

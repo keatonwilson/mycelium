@@ -10,3 +10,4 @@
 ^inst/eval/hard$
 ^vignettes/articles$
 ^data-raw$
+^inst/eval/graph$
