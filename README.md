@@ -136,9 +136,9 @@ myc_confirm(g, "edg_...")
 myc_undo(g, "act_...")
 ```
 
-**Agents.** Search, history and memory tools for ellmer chats, and an
-MCP server for everything else (`myc_mcp_server()`). With `write = TRUE`
-an agent can remember things, at the lowest trust tier.
+**Agents.** Search, list, history and memory tools for ellmer chats, and
+an MCP server for everything else (`myc_mcp_server()`). With
+`write = TRUE` an agent can remember things, at the lowest trust tier.
 
 **[commons](https://posit-dev.github.io/commons/r/).**
 `myc_commons_context()` exports context files that hold only text safe

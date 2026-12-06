@@ -38,8 +38,10 @@ extraction model), `MYC_EVAL_EFFORT`, `MYC_RESOLVE_LOW` and `MYC_RESOLVE_HIGH` c
   
   Memory goes to both arms: to the graph through `myc_add_episode()`, and to the ragnar
   store as notes that say who wrote them. The dry run counts 205 extraction calls and
-  about 120k input tokens. With the hard corpus as a guide, a full run costs about $8 on
-  Opus 5.5, $4 on Sonnet 5.5 and $0.30 on Haiku 5.5.
+  about 120k input tokens, but extraction is a small part of the bill: entity and fact
+  judgements, answering and grading bring a full run to about 2 million input tokens.
+  Measured in December 2026, a run costs about $6.60 on Sonnet 5.5 and $0.35 on Haiku
+  5.5; expect roughly twice the Sonnet cost on Opus 5.5.
 
 ## Results, December 2026
 
@@ -62,6 +64,20 @@ What this shows:
   state each change explicitly; the corpora don't yet test where the graph should
   matter more (long documents, many more notes than a search returns, contradictions
   between sources, and agent memory).
+
+### Graph corpus (`MYC_EVAL_SET=graph`)
+
+161 notes and quarterly reviews, 6 memory notes, 63 questions. The same model extracts,
+answers and grades.
+
+| Model | Entities | Fact F1 | Dates right | Q&A: ragnar | Q&A: + mycelium | Cost |
+|---|---|---|---|---|---|---|
+| Haiku 5.5 | 138/140 | 0.95 | 84% | 85.7% | 88.9% | $0.35 |
+| Sonnet 5.5 | 139/140 | 1.00 | 93% | 87.3% | 92.9% | $6.57 |
+
+On Sonnet every remaining miss was a `list` or `hop` question with 8 to 12 answers:
+search returns a ranked handful, so the lists came back short. `myc_list` (every fact of
+a relation, optionally for one entity) was added for these; it is not in these numbers.
 
 The first runs found two problems in the harness: ragnar's retrieval tool keeps a list
 of chunks it has returned, and copies made by `ellmer::parallel_chat()` share it, so
