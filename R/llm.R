@@ -10,14 +10,15 @@ llm_extract <- function(chat, prompts, type, max_active = 10) {
     # failures come back as NULL and are recorded per episode
     warning = function(w) if (grepl("errored|Failed to extract", conditionMessage(w))) invokeRestart("muffleWarning")
   )
-  # ellmer keeps no reason for a failure; asking the first failed prompt again on its own
-  # either succeeds or raises the API's error, which the episode then records.
-  first <- which(purrr::map_lgl(out, is.null))[1]
-  if (!is.na(first)) {
-    out[[first]] <- tryCatch(
-      fresh_chat(chat)$chat_structured(prompts[[first]], type = type, echo = "none", convert = FALSE),
+  # A busy API can fail a whole batch at once, and ellmer keeps no reason. Ask each failed
+  # prompt again on its own, stopping at the first that still fails: its error says why,
+  # and the episode records it.
+  for (i in which(purrr::map_lgl(out, is.null))) {
+    out[[i]] <- tryCatch(
+      fresh_chat(chat)$chat_structured(prompts[[i]], type = type, echo = "none", convert = FALSE),
       error = identity
     )
+    if (inherits(out[[i]], "error")) break
   }
   out
 }

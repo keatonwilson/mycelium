@@ -29,6 +29,21 @@ test_that("every judgement renders to exactly one prompt holding all candidates"
   expect_match(prompts[[1]], "1. Fact A.*2. Fact B.*Fact C")
 })
 
+test_that("failed prompts are retried one by one until one still fails", {
+  local_mocked_bindings(parallel_chat_structured = function(...) list(NULL, list(Client = list()), NULL, NULL), .package = "ellmer")
+  tries <- 0
+  local_mocked_bindings(check_chat = function(chat) invisible(),
+    fresh_chat = function(chat) list(chat_structured = function(...) {
+      tries <<- tries + 1
+      if (tries == 1) list(Client = list()) else stop("HTTP 529 Overloaded")
+    }))
+  r <- llm_extract(NULL, list("a", "b", "c", "d"), NULL)
+  expect_equal(r[[1]], list(Client = list()))
+  expect_s3_class(r[[3]], "error")
+  expect_null(r[[4]])
+  expect_equal(tries, 2)
+})
+
 test_that("a failed extraction reports the API's reason, not just that it failed", {
   # ellmer returns NULL for a failed request; one retry on its own surfaces the error.
   local_mocked_bindings(parallel_chat_structured = function(...) list(list(Client = list()), NULL, NULL), .package = "ellmer")
