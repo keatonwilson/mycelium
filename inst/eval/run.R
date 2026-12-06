@@ -189,7 +189,15 @@ if ("graph" %in% steps) {
   store <- build_store()
   unlink(graph_path)
   g <- myc_graph(store, schema, chat = make_chat(), backend = myc_backend_duckdb(path = graph_path))
+  # Keep every raw extraction, so chunks that lose facts can be checked afterwards.
+  raw_log <- list()
+  ingest <- ingest_episode
+  utils::assignInNamespace("ingest_episode", function(g, ep, raw) {
+    raw_log[[length(raw_log) + 1]] <<- list(source = ep$source, content = ep$content, raw = raw)
+    ingest(g, ep, raw)
+  }, "mycelium")
   results$compile <- unclass(myc_compile(g, time = doc_time))
+  saveRDS(raw_log, file.path(out, "raw-extractions.rds"))
   results$memory_failed <- add_memory(store, g)
 } else {
   store <- ragnar::ragnar_store_connect(store_path)
