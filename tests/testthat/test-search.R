@@ -16,8 +16,8 @@ seeded <- function(env = parent.frame(), store = local_store(env = env)) {
   myc_add_episode(g, "paused", time = "2026-11-20", source = "standup", source_type = "agent")
   myc_add_episode(g, "Globex", time = "2026-05-01")
   myc_add_episode(g, "Initech", time = "2026-05-01")
-  myc_add_episode(g, "Rivera", time = "2025-01-10")
-  myc_add_episode(g, "Chen", time = "2026-06-30")
+  myc_add_episode(g, "Acme Corp's contact is J. Rivera.", time = "2025-01-10")
+  myc_add_episode(g, "Acme Corp's contact is L. Chen.", time = "2026-06-30")
   g
 }
 

@@ -51,7 +51,7 @@ test_that("an ending announced for later stays open until the successor starts",
   g <- one_graph()
   put(g, "document", "J. Rivera", "2024-12-01", RIV)
   raw <- contact("Acme", "L. Chen", CHEN, valid_from = "2025-03-18")
-  put(g, "document", NA, "2025-03-14", "x", raw = raw, text = "Chen starts on 18 March.")
+  put(g, "document", NA, "2025-03-14", "x", raw = raw, text = "Chen starts as Acme's contact on 18 March.")
   expect_equal(facts(g)$valid_to[facts(g)$fact == RIV], as_utc("2025-03-18"))
   expect_equal(myc_relation("A", "B", one_per = c("to", "from"))@one_per, c("from", "to"))
 })
@@ -61,7 +61,7 @@ test_that("an earlier value in the same episode is closed too", {
   raw <- contact("Acme", "J. Rivera", RIV, valid_from = "2025-01-01")
   raw$Person <- list(list(name = "J. Rivera"), list(name = "L. Chen"))
   raw$CONTACT <- c(raw$CONTACT, contact("Acme", "L. Chen", CHEN, valid_from = "2026-01-01")$CONTACT)
-  put(g, "document", NA, "2026-02-01", "x", raw = raw, text = "Rivera, then Chen.")
+  put(g, "document", NA, "2026-02-01", "x", raw = raw, text = "Acme: Rivera, then Chen.")
   expect_equal(facts(g)$valid_to[facts(g)$fact == RIV], as_utc("2026-01-01"))
 })
 
@@ -106,4 +106,22 @@ test_that("a month or year stands for its first day, so an old sheet doesn't rep
   x <- facts(g)
   expect_equal(x$status[x$fact == CHEN], "current")
   expect_equal(x$valid_to[x$fact == RIV], as_utc("2026-03-01"))
+})
+
+test_that("names are matched to the text loosely, but a different name doesn't match", {
+  text <- "Castellan Foods commissioned the Castellan Foods Brand Tracker. Harbor & Pine renewed."
+  expect_true(name_in_text("Castellan Foods Brand Tracker", text))
+  expect_true(name_in_text("Harbor & Pine Inc.", text))
+  expect_true(name_in_text("J. Castellan", text))
+  expect_false(name_in_text("Castellan Foods Ad Effectiveness Study", text))
+})
+
+test_that("a fact naming an entity its text doesn't mention can't end another fact", {
+  g <- one_graph()
+  put(g, "document", "J. Rivera", "2024-12-01", RIV)
+  # The model wrote Acme where the text is about Initech.
+  put(g, "document", NA, "2025-03-14", "x", raw = contact("Acme", "L. Chen", CHEN), text = "Initech's contact is now Chen.")
+  x <- facts(g)
+  expect_true(is.na(x$valid_to[x$fact == RIV]))
+  expect_equal(x$status[x$fact == CHEN], "contested")
 })

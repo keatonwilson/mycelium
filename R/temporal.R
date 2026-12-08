@@ -101,6 +101,9 @@ decide_fact <- function(g, f, tier, prior = prior_facts(f[0, ], tier)) {
   old$outcome <- purrr::map_chr(seq_len(nrow(old)), function(i) {
     edge_outcome(tier, old$source_tier[[i]], f$valid_from, old$valid_from[[i]], f$valid_to, old$valid_to[[i]])
   })
+  # A fact naming something its text doesn't mention may be about the wrong entity: it
+  # goes to review rather than ending anything.
+  if (isFALSE(f$named)) old$outcome[old$outcome == "close_old"] <- "contest"
   closing <- old$valid_from[old$outcome == "close_new"]
   list(
     close_old = old$edge_id[old$outcome == "close_old"],

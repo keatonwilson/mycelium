@@ -64,11 +64,22 @@ is_grounded <- function(evidence, content) {
   nchar(quote) >= 10 && grepl(quote, norm_quote(content), fixed = TRUE)
 }
 
+# Whether a name is in the text, ignoring case, punctuation and words like "Inc.", so a
+# known name that adds a suffix still counts. A model sometimes writes a similar known
+# name in place of the one the text uses; such a fact mustn't end the facts of the other.
+name_in_text <- function(name, text) {
+  words <- function(x) strsplit(gsub("[^a-z0-9]+", " ", tolower(x)), " ")[[1]]
+  # Initials ("J. Rivera") are left out: a text may spell the name out.
+  need <- setdiff(words(name)[nchar(words(name)) > 1], c("the", "and", "of", "inc", "incorporated", "ltd", "limited", "llc",
+    "co", "corp", "corporation", "company", "plc"))
+  all(need %in% words(text))
+}
+
 empty_facts <- function() {
   tibble(
     relation = character(), from = character(), from_type = character(),
     to = character(), to_type = character(), fact = character(), evidence = character(),
-    grounded = logical(), valid_from = now_utc()[0], valid_to = now_utc()[0], attributes = character()
+    grounded = logical(), named = logical(), valid_from = now_utc()[0], valid_to = now_utc()[0], attributes = character()
   )
 }
 
@@ -113,7 +124,8 @@ parse_extraction <- function(raw, schema, content, time) {
       tibble(
         relation = nm, from = trimws(f$from), from_type = from_type, to = trimws(f$to), to_type = to_type,
         fact = trimws(gsub("\\s+", " ", f$fact)), evidence = as.character(f$evidence %||% NA),
-        grounded = is_grounded(f$evidence, content), valid_from = valid_from, valid_to = valid_to,
+        grounded = is_grounded(f$evidence, content), named = name_in_text(f$from, content) && name_in_text(f$to, content),
+        valid_from = valid_from, valid_to = valid_to,
         attributes = if (length(f$attributes)) to_json(f$attributes) else NA_character_
       )
     }))

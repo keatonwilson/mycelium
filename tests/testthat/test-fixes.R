@@ -169,7 +169,7 @@ test_that("facts in one chunk are compared with each other", {
   raw <- contact("Acme", "J. Rivera", RIV, valid_from = "2025-01-01")
   raw$Person <- list(list(name = "J. Rivera"), list(name = "L. Chen"))
   raw$CONTACT <- c(raw$CONTACT, contact("Acme", "L. Chen", CHEN, valid_from = "2026-06-01")$CONTACT)
-  put(g, "document", NA, "2026-07-01", "x", contradicting("Rivera"), raw = raw, text = "Rivera, then Chen.")
+  put(g, "document", NA, "2026-07-01", "x", contradicting("Rivera"), raw = raw, text = "Acme: Rivera, then Chen.")
   x <- facts(g)
   expect_equal(x$valid_to[x$fact == RIV], as_utc("2026-06-01"))
   expect_equal(x$status[x$fact == CHEN], "current")

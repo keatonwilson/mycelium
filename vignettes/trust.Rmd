@@ -58,6 +58,9 @@ reading it, person or model, can see it came from an agent. The rule is:
   `supersede` proposal is queued for a person. It never changes the trusted fact.
 - Claims of equal trust and the same date that contradict each other are both marked
   contested.
+- A fact that names something its source text doesn't mention (the model may have
+  written a similar known name) is recorded, but it can't end another fact: it is
+  marked contested and goes to review.
 - The same applies to entity attributes: the value in use is the most trusted, then
   the newest (`myc_attributes()` lists every claim).
 

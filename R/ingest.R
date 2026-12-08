@@ -140,7 +140,8 @@ ingest_episode <- function(g, ep, raw) {
 }
 
 plan_episode <- function(g, ep, raw) {
-  x <- parse_extraction(raw, g@schema, ep$content, ep$episode_time)
+  # The section heading names who a chunk is about when the chunk itself says "they".
+  x <- parse_extraction(raw, g@schema, paste(ep$context %|% "", ep$content, sep = "\n"), ep$episode_time)
   if (nrow(x$entities) == 0) return(list(entities = x$entities, facts = x$facts, decisions = list()))
   entities <- resolve_entities(g, x$entities, ep$content, ep$source_type)
   facts <- x$facts

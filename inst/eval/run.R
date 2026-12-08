@@ -6,7 +6,8 @@
 # steps: any of "graph" (compile), "score" and "qa"; default "graph,score,qa". Needs ANTHROPIC_API_KEY and a running
 # Ollama with ragnar's default embedding model. Settings come from environment variables:
 # MYC_EVAL_MODEL (claude-opus-5-5, for extraction), MYC_EVAL_QA_MODEL and MYC_EVAL_GRADER_MODEL
-# (default: the model above), MYC_EVAL_EFFORT (low), MYC_RESOLVE_LOW, MYC_RESOLVE_HIGH.
+# (default: the model above), MYC_EVAL_EFFORT (low), MYC_EVAL_TIMEOUT (120 s per request),
+# MYC_RESOLVE_LOW, MYC_RESOLVE_HIGH.
 # Costs about a few dollars per full run with the defaults; the report records the spend.
 # MYC_EVAL_DRY=1 prints the extraction calls and input tokens instead, with no model or
 # Ollama: it builds the store without embeddings.
@@ -25,6 +26,8 @@ model <- Sys.getenv("MYC_EVAL_MODEL", "claude-opus-5-5")
 qa_model <- Sys.getenv("MYC_EVAL_QA_MODEL", model)
 grader_model <- Sys.getenv("MYC_EVAL_GRADER_MODEL", qa_model)
 effort <- Sys.getenv("MYC_EVAL_EFFORT", "low")
+# On a flaky connection, requests can hang for ellmer's default 5 minutes before a retry.
+options(ellmer_timeout_s = as.numeric(Sys.getenv("MYC_EVAL_TIMEOUT", "120")))
 if (nzchar(Sys.getenv("MYC_RESOLVE_LOW"))) options(mycelium.resolve_low = as.numeric(Sys.getenv("MYC_RESOLVE_LOW")))
 if (nzchar(Sys.getenv("MYC_RESOLVE_HIGH"))) options(mycelium.resolve_high = as.numeric(Sys.getenv("MYC_RESOLVE_HIGH")))
 
