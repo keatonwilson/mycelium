@@ -120,8 +120,9 @@ myc_edges(g, as_of = "2025-06-01")
 ```
 
 **Trust.** Each fact records whether a document, a user or an agent said
-it. A less trusted claim never changes a more trusted fact;
-disagreements go to a review queue.
+it. An agent’s claim never changes a fact from a person or a document,
+and nothing changes a human-verified fact; disagreements go to a review
+queue. Between a user and a document, the newer claim wins.
 
 ``` r
 myc_review_queue(g)
@@ -135,9 +136,9 @@ myc_confirm(g, "edg_...")
 myc_undo(g, "act_...")
 ```
 
-**Agents.** Search, history and memory tools for ellmer chats, and an
-MCP server for everything else (`myc_mcp_server()`). With `write = TRUE`
-an agent can remember things, at the lowest trust tier.
+**Agents.** Search, list, history and memory tools for ellmer chats, and
+an MCP server for everything else (`myc_mcp_server()`). With
+`write = TRUE` an agent can remember things, at the lowest trust tier.
 
 **[commons](https://posit-dev.github.io/commons/r/).**
 `myc_commons_context()` exports context files that hold only text safe

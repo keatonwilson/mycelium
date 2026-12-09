@@ -6,7 +6,7 @@ test_that("a fact resolved to a trusted fact earlier in the episode keeps its tr
   raw <- contact("Acme", "J. Rivera", RIV)
   raw$Person <- list(list(name = "J. Rivera"), list(name = "L. Chen"))
   raw$CONTACT <- c(raw$CONTACT, contact("Acme", "L. Chen", CHEN, valid_from = "2026-01-01")$CONTACT)
-  put(g, "user", NA, "2026-02-01", "x", contradicting("Rivera"), raw = raw, text = "Ana: Rivera, then Chen.")
+  put(g, "agent", NA, "2026-02-01", "x", contradicting("Rivera"), raw = raw, text = "Bot: Rivera, then Chen.")
   x <- facts(g)
   expect_true(is.na(x$valid_to[x$fact == RIV]))
   expect_equal(x$source_tier[x$fact == RIV], "document")

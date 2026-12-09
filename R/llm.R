@@ -2,7 +2,7 @@
 
 llm_extract <- function(chat, prompts, type, max_active = 10) {
   check_chat(chat)
-  withCallingHandlers(
+  out <- withCallingHandlers(
     ellmer::parallel_chat_structured(
       fresh_chat(chat), as.list(prompts), type,
       convert = FALSE, max_active = max_active, on_error = "continue"
@@ -10,6 +10,17 @@ llm_extract <- function(chat, prompts, type, max_active = 10) {
     # failures come back as NULL and are recorded per episode
     warning = function(w) if (grepl("errored|Failed to extract", conditionMessage(w))) invokeRestart("muffleWarning")
   )
+  # A busy API can fail a whole batch at once, and ellmer keeps no reason. Ask each failed
+  # prompt again on its own, stopping at the first that still fails: its error says why,
+  # and the episode records it.
+  for (i in which(purrr::map_lgl(out, is.null))) {
+    out[[i]] <- tryCatch(
+      fresh_chat(chat)$chat_structured(prompts[[i]], type = type, echo = "none", convert = FALSE),
+      error = identity
+    )
+    if (inherits(out[[i]], "error")) break
+  }
+  out
 }
 
 # Dotted arguments because `...` are prompt variables, which may be called anything.

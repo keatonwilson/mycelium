@@ -11,6 +11,11 @@ test_that("a contradiction's outcome follows tier and dates", {
   expect_equal(out("document", "document", "2026-01-01", "2026-01-01"), "contest")
   expect_equal(out("agent", "document", "2026-02-01", "2026-01-01"), "contest")
   expect_equal(out("agent", "user", "2026-02-01", "2026-01-01"), "contest")
+  # Users and documents: the newer one wins, and the same date is contested.
+  expect_equal(out("user", "document", "2026-02-01", "2026-01-01"), "close_old")
+  expect_equal(out("user", "document", "2026-01-01", "2026-02-01"), "close_new")
+  expect_equal(out("user", "document", "2026-01-01", "2026-01-01"), "contest")
+  expect_equal(out("user", "human_verified", "2026-02-01", "2026-01-01"), "contest")
   expect_equal(out("document", "human_verified", "2026-02-01", "2026-01-01"), "contest")
 })
 

@@ -10,7 +10,7 @@ Package location: `~/Projects/mycelium`, remote `keatonwilson/mycelium` (public)
 
 ### Decided with Keaton while planning
 
-1. **Authority:** a fact auto-supersedes only facts of equal or lower tier (`human_verified > document > user > agent`). **Revised 2026-11-30:** a lower-tier claim is recorded, flagged and queued, and never changes the status of a higher-tier one. Same-tier, same-date conflicts flag both.
+1. **Authority:** a fact auto-supersedes only facts of equal or lower tier (`human_verified > document > user > agent`). **Revised 2026-11-30:** a lower-tier claim is recorded, flagged and queued, and never changes the status of a higher-tier one. Same-tier, same-date conflicts flag both. **Revised 2026-12-05:** user and document share a rung for displacement (`authority()`), so the newer of the two wins; a user correction closes an older document fact.
 2. **Grounding:** extraction returns a verbatim quote, and code checks that it occurs in the source. Ungrounded facts stay in the graph but aren't exported to commons until a person confirms them.
 3. **Storage:** the graph defaults to a separate file, `<store>.mycelium.duckdb`. Co-location is opt-in.
 
@@ -54,20 +54,47 @@ rather than the handoff sketch verbatim. 3 to 5 are covered by unit tests with m
 and commons' own citation matcher, not by a live commons chat. 6 is shown by the live
 resume after a credit failure, which retried only the failed chunks.
 
-**Next:**
+**Status, 8 December 2026** (branch `next-steps`, PR #3): 1,762 test assertions pass;
+`R CMD check` gives 0 errors and 0 warnings. Since 4 December:
 
-1. End announced roles when the successor starts, not on the filing date (Intel's
-   co-CEOs end 14 March instead of 18 March).
-2. Biographies leave old roles open (Niccol is still Chipotle's CEO): close roles the
-   text describes as past even without a date, or drop them.
-3. An eval where the graph should change answers: long documents, many more notes than
-   a search returns, sources that contradict each other, and agent memory.
-4. A live commons chat (verification step 5), and the MCP server with a real client.
-5. Push CI green on GitHub; add the `CODECOV_TOKEN` secret; publish the pkgdown site.
-6. Third fresh-context review of the branch, then merge to `main`.
-7. Smaller: a relation can't yet mark only some values as one at a time (co-CEOs show
-   as contested); three small cleanups from the second review are deferred (a duplicated
-   query, inline log updates, `attribute_rows()` computed twice).
+- Fixes: pkgdown deploys to `site/`; `one_per` can hold at both ends; month- or
+  year-only dates read as their first day; extraction fields are all required (the API
+  allows 24 optional ones); a failed chunk reports the API's reason, and each failed
+  chunk is retried on its own; another process holding the graph gives a clear error.
+- Trust: between a user and a document the newer claim wins (`authority()`); agents
+  still never displace either. A fact naming something its text doesn't mention is
+  contested and reviewed instead of ending other facts (Haiku sometimes files a new
+  study's facts under a similar known name).
+- Agents: `myc_list` returns every fact of a relation, optionally for one entity.
+- Eval: a 161-note graph corpus with 63 questions (`inst/eval/make-graph.R`), cheaper
+  models for answering and grading, raw extractions kept, a 120 s request timeout, and
+  an overlap score for list answers. Results are in `inst/eval/README.md`.
+
+**Next** (to reprioritize):
+
+1. Decide what the eval is for before more runs. On the graph corpus, mycelium beats
+   ragnar alone on Sonnet (92.9% vs 87.3%) and roughly ties on Haiku; the remaining
+   misses are long lists, where one wrong fact in the graph costs half the credit.
+   Haiku runs vary a lot (fact F1 0.95 to 0.99 with no extraction change), so a single
+   run can't show a change of a few points: repeat runs, or accept the noise. The last
+   run (run 6, with the name rule) scored F1 0.97 and 87% of dates right; its Q&A
+   didn't finish. Not yet checked: which of its 8 contested facts the name rule caused.
+2. Review list for user notes that end a document's fact: today the change is applied
+   with nothing queued, so a mistaken note silently ends a correct fact. Also, a user
+   restating a document fact with an end date doesn't close it (`write_fact` still
+   compares `tier_rank`, not `authority`).
+3. The SEC rerun (`inst/examples/sec-8k.R`, about $10 on Opus) and the article's output.
+   Intel is confirmed on an Intel-only run (co-CEOs end 2025-03-18); Niccol is
+   confirmed. Check that the new name rule doesn't stop a CEO change when a chunk
+   names someone only by surname. "CEO of Intel Products" shows as contested, a side
+   effect of `one_per` at both ends.
+4. A live commons chat (verification step 5). MCP works with mcptools' client.
+5. Add the `CODECOV_TOKEN` secret; turn on GitHub Pages once pkgdown has deployed.
+6. A whole-package review of `main`.
+7. Smaller: a relation can't mark only some values as one at a time; mcptools'
+   server name can't be changed; grading calls `ellmer::parallel_chat` with 10 requests
+   at once, which stalled for hours on an unstable connection; one request waited
+   16 minutes although `run.R` sets `ellmer_timeout_s` to 120 (not yet explained).
 
 ## 1. Corrections to the handoff
 

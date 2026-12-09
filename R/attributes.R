@@ -25,8 +25,8 @@ attribute_rows <- function(g, as_of = Sys.time()) {
   gone <- x[!is.na(x$expired_at), ]
   x$restated <- is.na(x$expired_at) & paste(x$entity_id, x$key, x$json) %in% paste(gone$entity_id, gone$key, gone$json)
   live <- is.na(x$expired_at) & !x$restated & x$valid_from <= at
-  best <- order(x$entity_id, x$key, !live, -tier_rank(x$source_tier), -as.numeric(x$valid_from),
-    -as.numeric(x$recorded_at), x$attribute_id)
+  best <- order(x$entity_id, x$key, !live, -authority(x$source_tier), -as.numeric(x$valid_from),
+    -tier_rank(x$source_tier), -as.numeric(x$recorded_at), x$attribute_id)
   first <- !duplicated(x[best, c("entity_id", "key")])
   x$winner <- NA_integer_
   x$winner[best] <- best[first][cumsum(first)]
@@ -41,13 +41,12 @@ attribute_rows <- function(g, as_of = Sys.time()) {
 # A claim challenges the value in use when it disagrees and isn't simply older news.
 is_conflict <- function(x) {
   w <- x[x$winner, ]
-  lower <- tier_rank(x$source_tier) < tier_rank(w$source_tier) & x$valid_from >= w$valid_from
-  tied <- x$source_tier == w$source_tier & x$valid_from == w$valid_from
+  lower <- authority(x$source_tier) < authority(w$source_tier) & x$valid_from >= w$valid_from
+  tied <- authority(x$source_tier) == authority(w$source_tier) & x$valid_from == w$valid_from
   x$json != w$json & (lower | tied)
 }
 
-attribute_conflicts <- function(g) {
-  x <- attribute_rows(g)
+attribute_conflicts <- function(x) {
   hit <- x[x$status == "conflict", ]
   tibble(
     reason = rep("attribute_conflict", nrow(hit)), id = hit$attribute_id,

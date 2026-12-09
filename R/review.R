@@ -35,23 +35,22 @@ myc_review_queue <- function(g) {
       UNION ALL SELECT 'ungrounded', edge_id, fact, recorded_at FROM live
         WHERE NOT coalesce(grounded, FALSE) AND source_tier <> 'human_verified'
     ) ORDER BY created_at, reason, id")))
-  out <- rbind(out, attribute_conflicts(g), attribute_issues(g))
+  attrs <- attribute_rows(g)
+  out <- rbind(out, attribute_conflicts(attrs), attribute_issues(g, attrs))
   out[order(out$created_at, out$reason, out$id), ]
 }
 
 # A person's note on an item dismisses it until something newer happens to it.
 sql_noted <- function(id, since) {
   paste0("EXISTS (SELECT 1 FROM myc_curation_log n WHERE n.action = 'annotate' AND n.state = 'applied'
-    AND n.actor LIKE 'human:%' AND n.target_ids::VARCHAR LIKE concat('%\"', ", id, ", '\"%') AND n.created_at >= ", since, ")")
+    AND n.actor LIKE 'human:%' AND contains(n.target_ids::VARCHAR, concat('\"', ", id, ", '\"')) AND n.created_at >= ", since, ")")
 }
 
-attribute_issues <- function(g) {
-  x <- attribute_rows(g)
+attribute_issues <- function(g, x) {
   gone <- x[x$status == "current" & x$episode_status %in% "orphaned" & x$source_tier != "human_verified", ]
-  again <- x[x$restated, ]
-  noted <- DBI::dbGetQuery(g@con, "SELECT target_ids::VARCHAR AS t FROM myc_curation_log
-    WHERE action = 'annotate' AND state = 'applied' AND actor LIKE 'human:%'")$t
-  again <- again[!purrr::map_lgl(again$attribute_id, \(id) any(grepl(id, noted, fixed = TRUE))), ]
+  noted <- if (any(x$restated)) DBI::dbGetQuery(g@con, paste("SELECT attribute_id FROM myc_attributes a WHERE",
+    sql_noted("a.attribute_id", "a.recorded_at")))$attribute_id
+  again <- x[x$restated & !x$attribute_id %in% noted, ]
   tibble(
     reason = c(rep("source_removed", nrow(gone)), rep("retracted_restated", nrow(again))),
     id = c(gone$attribute_id, again$attribute_id),

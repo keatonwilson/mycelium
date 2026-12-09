@@ -13,7 +13,10 @@
 #' @param chat An ellmer chat.
 #' @returns `myc_tools()` returns a list of ellmer tools. `myc_register_tools()` returns
 #'   `chat` invisibly. `myc_mcp_server()` serves the tools and doesn't return; it must
-#'   run in a non-interactive R process, which holds the graph's write lock.
+#'   run in a non-interactive R process, which holds the graph's write lock. MCP clients
+#'   wait only a few seconds for a server to start, and by default duckdb downloads its
+#'   extensions again in every new R process; create `~/.duckdb`, or set
+#'   `DUCKDB_R_HOME`, so they are kept and the server starts in about a second.
 #' @export
 myc_tools <- function(g, write = FALSE, curate = FALSE, agent = "agent", max_tokens = 1500) {
   actor <- myc_actor(paste0("agent:", agent))
@@ -52,6 +55,26 @@ myc_tools <- function(g, write = FALSE, curate = FALSE, agent = "agent", max_tok
         annotations = read
       )
     ),
+    # Search ranks and cuts off; questions like "every study Sam leads" need all matches.
+    if (length(g@schema@relations)) list(ellmer::tool(
+      function(relation, entity = NULL, as_of = NULL) {
+        x <- edge_rows(g, as_of = if (is.null(as_of) || !nzchar(as_of)) Sys.time() else as_of)
+        x <- x[x$relation == relation, ]
+        if (!is.null(entity) && nzchar(entity)) {
+          id <- find_entity(g, entity)
+          x <- x[x$from_id == id | x$to_id == id, ]
+        }
+        show(new_facts(x))
+      },
+      name = "myc_list",
+      description = "List every fact of one relation that holds on a date, optionally only those involving one entity. Unlike search it leaves nothing out, so use it to list or count things.",
+      arguments = list(
+        relation = ellmer::type_enum(names(g@schema@relations), "The relation"),
+        entity = ellmer::type_string("Optional name of an entity the facts must involve", required = FALSE),
+        as_of = ellmer::type_string("Optional YYYY-MM-DD: what was true on that date", required = FALSE)
+      ),
+      annotations = read
+    )),
     if (write) list(ellmer::tool(
       function(content) {
         s <- myc_add_episode(g, content, source = actor, source_type = "agent", actor = actor)

@@ -18,7 +18,7 @@ schema <- myc_schema(
     Person = ellmer::type_object(name = ellmer::type_string("Full name, without Mr. or Ms."))
   ),
   relations = list(
-    CEO_OF = myc_relation("Person", "Company", "The person is the company's chief executive officer", one_per = "to"),
+    CEO_OF = myc_relation("Person", "Company", "The person is the company's chief executive officer", one_per = c("from", "to")),
     CFO_OF = myc_relation("Person", "Company", "The person is the company's chief financial officer", one_per = "to"),
     CHAIR_OF = myc_relation("Person", "Company", "The person chairs the company's board", one_per = "to"),
     DIRECTOR_OF = myc_relation("Person", "Company", "The person is a member of the company's board"),

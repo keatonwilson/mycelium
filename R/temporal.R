@@ -1,12 +1,15 @@
 tiers <- c("agent", "user", "document", "human_verified")
 tier_rank <- function(x) match(x, tiers)
+# Who may displace whom. Users and documents share a rung, so between them the newer claim
+# wins and a user's correction replaces older document text; agents never displace either.
+authority <- function(x) tier_rank(x) - (x == "document")
 
 # What a contradiction between a new and an existing fact means. Pure: the model says
 # that two facts conflict, this decides which one gives way.
 edge_outcome <- function(new_tier, old_tier, new_from, old_from, new_to = NA, old_to = NA) {
   if (!is.na(old_to) && old_to <= new_from) return("none")
   if (!is.na(new_to) && new_to <= old_from) return("none")
-  if (tier_rank(new_tier) < tier_rank(old_tier)) return("contest")
+  if (authority(new_tier) < authority(old_tier)) return("contest")
   if (new_from > old_from) return("close_old")
   if (new_from < old_from) return("close_new")
   "contest"
@@ -85,7 +88,7 @@ decide_fact <- function(g, f, tier, prior = prior_facts(f[0, ], tier)) {
     open <- live & !cand$expired & cand$relation == f$relation
     same <- which(open & same_pair)
     if (length(same) > 0) return(support(same))
-    anchor <- if (one == "to") cand$to_id == f$to_id else cand$from_id == f$from_id
+    anchor <- ("to" %in% one & cand$to_id == f$to_id) | ("from" %in% one & cand$from_id == f$from_id)
     forced <- which(open & anchor)
   }
   if (nrow(cand) == 0) return(list())
@@ -98,6 +101,9 @@ decide_fact <- function(g, f, tier, prior = prior_facts(f[0, ], tier)) {
   old$outcome <- purrr::map_chr(seq_len(nrow(old)), function(i) {
     edge_outcome(tier, old$source_tier[[i]], f$valid_from, old$valid_from[[i]], f$valid_to, old$valid_to[[i]])
   })
+  # A fact naming something its text doesn't mention may be about the wrong entity: it
+  # goes to review rather than ending anything.
+  if (isFALSE(f$named)) old$outcome[old$outcome == "close_old"] <- "contest"
   closing <- old$valid_from[old$outcome == "close_new"]
   list(
     close_old = old$edge_id[old$outcome == "close_old"],

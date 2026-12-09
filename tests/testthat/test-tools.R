@@ -10,7 +10,7 @@ tooled <- function(env = parent.frame()) {
 
 test_that("flags decide which tools exist", {
   g <- local_graph()
-  expect_setequal(tool_names(g), c("myc_search", "myc_history"))
+  expect_setequal(tool_names(g), c("myc_search", "myc_history", "myc_list"))
   expect_true("myc_remember" %in% tool_names(g, write = TRUE))
   expect_true(all(c("myc_retract", "myc_correct", "myc_merge", "myc_confirm") %in% tool_names(g, curate = TRUE)))
   expect_false(any(c("myc_decide", "myc_undo", "myc_set_policy") %in% tool_names(g, write = TRUE, curate = TRUE)))
@@ -91,4 +91,18 @@ test_that("a graph converts to tidygraph", {
   expect_equal(igraph::vcount(tg), 2)
   expect_equal(igraph::ecount(tg), 1)
   expect_equal(igraph::E(tg)$relation, "CONTACT")
+})
+
+test_that("list returns every matching fact, narrowed by entity and date", {
+  g <- tooled()
+  local_llm(list("Chen" = contact("Beta", "L. Chen", "Beta's contact is L. Chen.")),
+    judge = \(n, a) if (n == "resolve-entity") list(same = FALSE) else list(duplicates = list(), contradicts = list()))
+  myc_add_episode(g, "Beta's contact is L. Chen.", time = "2026-03-01", source = "notes")
+  list_tool <- get_tool(myc_tools(g), "myc_list")
+  all <- list_tool(relation = "CONTACT")
+  expect_match(all, "Rivera")
+  expect_match(all, "Chen")
+  expect_no_match(list_tool(relation = "CONTACT", entity = "Beta"), "Rivera")
+  expect_no_match(list_tool(relation = "CONTACT", as_of = "2026-02-01"), "Chen")
+  expect_equal(list_tool(relation = "COMMISSIONED"), "No matching facts.")
 })

@@ -37,7 +37,10 @@ they may do without review is set by \code{\link[=myc_set_policy]{myc_set_policy
 \value{
 \code{myc_tools()} returns a list of ellmer tools. \code{myc_register_tools()} returns
 \code{chat} invisibly. \code{myc_mcp_server()} serves the tools and doesn't return; it must
-run in a non-interactive R process, which holds the graph's write lock.
+run in a non-interactive R process, which holds the graph's write lock. MCP clients
+wait only a few seconds for a server to start, and by default duckdb downloads its
+extensions again in every new R process; create \verb{~/.duckdb}, or set
+\code{DUCKDB_R_HOME}, so they are kept and the server starts in about a second.
 }
 \description{
 Give an agent access to the graph

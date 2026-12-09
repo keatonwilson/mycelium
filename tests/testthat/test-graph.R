@@ -73,3 +73,21 @@ test_that("colocation writes into the store and needs it writable", {
 test_that("non-ragnar and version 1 stores are refused", {
   expect_error(myc_graph("x", schema = test_schema()), class = "mycelium_error_store")
 })
+
+test_that("a graph held by another process gives a clear error", {
+  skip_if_not_installed("callr")
+  path <- withr::local_tempfile(fileext = ".duckdb")
+  ready <- withr::local_tempfile()
+  # Another process, like an MCP server, holds the graph file open for writing.
+  holder <- callr::r_bg(function(path, ready) {
+    con <- DBI::dbConnect(duckdb::duckdb(), dbdir = path)
+    file.create(ready)
+    Sys.sleep(60)
+  }, list(path, ready))
+  withr::defer(holder$kill())
+  for (i in 1:100) if (file.exists(ready)) break else Sys.sleep(0.1)
+  expect_true(file.exists(ready))
+  store <- local_store()
+  expect_error(myc_graph(store, test_schema(), backend = myc_backend_duckdb(path = path)),
+    class = "mycelium_error_locked")
+})
