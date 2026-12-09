@@ -42,7 +42,8 @@ method(backend_open, myc_backend_duckdb_class) <- function(backend, store, ...) 
   tryCatch(
     DBI::dbConnect(duckdb(), dbdir = path, read_only = backend@read_only, array = "matrix"),
     error = function(e) {
-      if (!grepl("Could not set lock", conditionMessage(e), fixed = TRUE)) stop(e)
+      # The wording differs by OS: POSIX says "Could not set lock", Windows "used by another process".
+      if (!grepl("Could not set lock|used by another process", conditionMessage(e))) stop(e)
       myc_abort(c("Another process has the graph at {.path {path}} open.",
         i = "Only one process can write to a graph, and an MCP server keeps it open while it runs.",
         i = "Stop that process, or call {.fn myc_close} in it."), "locked", parent = e)
