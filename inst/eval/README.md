@@ -85,6 +85,13 @@ With it (Haiku, run 5's graph) the lists came back complete, and every list and 
 was one or two items off, from errors in the graph (overlap 0.76 to 0.97); the grader's
 score didn't move.
 
+Haiku graphs vary from run to run with no change to extraction: fact F1 0.95, 0.99 and
+0.97 and dates right 84%, 91% and 87% over runs 4 to 6 (run 6, 8 December, had the
+rule that contests facts naming something their text doesn't mention, and lost 8
+chunks to network timeouts). Q&A on run 6 didn't finish: answering stalled for hours
+on an unstable connection, and one request waited 16 minutes despite
+`MYC_EVAL_TIMEOUT`.
+
 The first runs found two problems in the harness: ragnar's retrieval tool keeps a list
 of chunks it has returned, and copies made by `ellmer::parallel_chat()` share it, so
 `run.R` uses a fresh chat for every question.

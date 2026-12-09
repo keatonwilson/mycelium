@@ -54,31 +54,47 @@ rather than the handoff sketch verbatim. 3 to 5 are covered by unit tests with m
 and commons' own citation matcher, not by a live commons chat. 6 is shown by the live
 resume after a credit failure, which retried only the failed chunks.
 
-**Next:**
+**Status, 8 December 2026** (branch `next-steps`, PR #3): 1,762 test assertions pass;
+`R CMD check` gives 0 errors and 0 warnings. Since 4 December:
 
-1. Finish the SEC rerun (`inst/examples/sec-8k.R`), then update the article's output.
-   The 5 December run stopped at the API key's usage limit (access returns
-   2027-01-01) after 47 of 173 chunks ($2.21); compiling again retries only the rest.
-   Niccol is confirmed: his Chipotle CEO role now ends on 2024-09-09, closed by
-   `one_per = c("from", "to")`. Intel is not yet checked: the prompt now resolves "as of
-   the Effective Date" and leaves an ending announced for later open, so Tan's start
-   should close the co-CEOs on 18 March, not 14 March. (A same-chunk successor fallback
-   was tried and dropped: it reopened roles already over.)
-2. Run the graph eval (`inst/eval/make-graph.R`, about $10–12; see `inst/eval`).
-   `memory_user` questions expect a user's newer correction, so they measure whether
-   holding it for review behind documents costs answers.
-3. A live commons chat (verification step 5). The MCP server was checked on 5 December
-   with mcptools' client against the partial SEC graph: tools, schemas, an agent
-   retraction becoming a proposal, and the lock. Startup needs duckdb extensions kept
-   (`~/.duckdb` or `DUCKDB_R_HOME`): downloading them in every process took 34–54 s,
-   longer than the client waits, and one download stalled for 18 minutes.
-4. Add the `CODECOV_TOKEN` secret; turn on GitHub Pages from `gh-pages` once the fixed
-   pkgdown workflow has deployed (it wrote into `docs/` before).
-5. A whole-package review of `main`. The 5 December review covered only the new
-   changes.
-6. Smaller: a relation can't yet mark only some values as one at a time (co-CEOs show
-   as contested). mcptools reports the server as "R mcptools server … information about
-   a running R session", and `mcp_server()` has no way to change that.
+- Fixes: pkgdown deploys to `site/`; `one_per` can hold at both ends; month- or
+  year-only dates read as their first day; extraction fields are all required (the API
+  allows 24 optional ones); a failed chunk reports the API's reason, and each failed
+  chunk is retried on its own; another process holding the graph gives a clear error.
+- Trust: between a user and a document the newer claim wins (`authority()`); agents
+  still never displace either. A fact naming something its text doesn't mention is
+  contested and reviewed instead of ending other facts (Haiku sometimes files a new
+  study's facts under a similar known name).
+- Agents: `myc_list` returns every fact of a relation, optionally for one entity.
+- Eval: a 161-note graph corpus with 63 questions (`inst/eval/make-graph.R`), cheaper
+  models for answering and grading, raw extractions kept, a 120 s request timeout, and
+  an overlap score for list answers. Results are in `inst/eval/README.md`.
+
+**Next** (to reprioritize):
+
+1. Decide what the eval is for before more runs. On the graph corpus, mycelium beats
+   ragnar alone on Sonnet (92.9% vs 87.3%) and roughly ties on Haiku; the remaining
+   misses are long lists, where one wrong fact in the graph costs half the credit.
+   Haiku runs vary a lot (fact F1 0.95 to 0.99 with no extraction change), so a single
+   run can't show a change of a few points: repeat runs, or accept the noise. The last
+   run (run 6, with the name rule) scored F1 0.97 and 87% of dates right; its Q&A
+   didn't finish. Not yet checked: which of its 8 contested facts the name rule caused.
+2. Review list for user notes that end a document's fact: today the change is applied
+   with nothing queued, so a mistaken note silently ends a correct fact. Also, a user
+   restating a document fact with an end date doesn't close it (`write_fact` still
+   compares `tier_rank`, not `authority`).
+3. The SEC rerun (`inst/examples/sec-8k.R`, about $10 on Opus) and the article's output.
+   Intel is confirmed on an Intel-only run (co-CEOs end 2025-03-18); Niccol is
+   confirmed. Check that the new name rule doesn't stop a CEO change when a chunk
+   names someone only by surname. "CEO of Intel Products" shows as contested, a side
+   effect of `one_per` at both ends.
+4. A live commons chat (verification step 5). MCP works with mcptools' client.
+5. Add the `CODECOV_TOKEN` secret; turn on GitHub Pages once pkgdown has deployed.
+6. A whole-package review of `main`.
+7. Smaller: a relation can't mark only some values as one at a time; mcptools'
+   server name can't be changed; grading calls `ellmer::parallel_chat` with 10 requests
+   at once, which stalled for hours on an unstable connection; one request waited
+   16 minutes although `run.R` sets `ellmer_timeout_s` to 120 (not yet explained).
 
 ## 1. Corrections to the handoff
 
