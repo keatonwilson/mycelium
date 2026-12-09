@@ -26,7 +26,10 @@ extraction model), `MYC_EVAL_EFFORT`, `MYC_RESOLVE_LOW` and `MYC_RESOLVE_HIGH` c
 - `make-graph.R`: a seeded generator for the cases where the graph should change the
   answer. It writes 161 notes and 6 memory notes about 20 clients (313 facts) and 63
   questions, each tagged with a `kind` and scored separately:
-  - `count`, `list` and `hop` need more notes than a search returns.
+  - `count`, `list` and `hop` need more notes than a search returns. Besides the
+    grader's verdict, `list` and `hop` answers get `list_overlap`, an F1 over the
+    entities named, because the grader gives a 14-item list with one wrong item the same
+    half credit as one with seven.
   - `long` facts appear only in quarterly reviews of about 2,000 words, under a client
     heading, with "they" instead of the client's name.
   - `stale` questions are about clients that a late planning document still lists with
@@ -78,6 +81,9 @@ answers and grades.
 On Sonnet every remaining miss was a `list` or `hop` question with 8 to 12 answers:
 search returns a ranked handful, so the lists came back short. `myc_list` (every fact of
 a relation, optionally for one entity) was added for these; it is not in these numbers.
+With it (Haiku, run 5's graph) the lists came back complete, and every list and hop miss
+was one or two items off, from errors in the graph (overlap 0.76 to 0.97); the grader's
+score didn't move.
 
 The first runs found two problems in the harness: ragnar's retrieval tool keeps a list
 of chunks it has returned, and copies made by `ellmer::parallel_chat()` share it, so

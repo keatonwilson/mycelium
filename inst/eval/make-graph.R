@@ -231,10 +231,10 @@ for (cl in clients$id) {
     sprintf("%d: %s", length(st), and(nm[st])))
 }
 ask("list", "Which studies are paused right now?", and(nm[now$to[now$relation == "PAUSED"]]))
-for (p in pid(staff)) ask("list", sprintf("Which studies does %s lead now?", nm[[p]]), and(nm[now$to[now$relation == "LEADS" & now$from == p]]))
+for (p in pid(staff)) ask("list", sprintf("Which studies does %s lead now? Paused studies count.", nm[[p]]), and(nm[now$to[now$relation == "LEADS" & now$from == p]]))
 for (v in hired) {
   st <- now$from[now$relation == "FIELDED_BY" & now$to == v]
-  ask("hop", sprintf("Which clients have a study that %s fields now?", nm[[v]]), and(unique(nm[studies$client[match(st, studies$id)]])))
+  ask("hop", sprintf("Which clients have a study that %s fields now? Paused studies count.", nm[[v]]), and(unique(nm[studies$client[match(st, studies$id)]])))
 }
 # Current and past values of facts that changed. The kind says what makes it hard.
 for (rel in c("CONTACT", "FIELDED_BY", "LEADS")) {

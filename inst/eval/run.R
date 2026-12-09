@@ -131,6 +131,36 @@ score_graph <- function(g) {
     queue = as.list(table(myc_review_queue(g)$reason)))
 }
 
+# How well a list answer matches its target, as F1 over golden entities. The grader gives
+# a 14-item list with one wrong item the same half credit as a list with half of them.
+# Names are found longest first and blanked out, so a client named inside a study name
+# isn't counted as the client. shortcut: an answer that names an item to say it was left
+# out still counts it; good enough to compare runs, not to grade one answer.
+list_overlap <- function(answer, target) {
+  gold <- utils::read.csv(here("golden-entities.csv"))
+  names <- utils::stack(rlang::set_names(strsplit(gold$names, "|", fixed = TRUE), gold$id))
+  names <- names[order(-nchar(names$values)), ]
+  found <- function(text) {
+    text <- tolower(text)
+    hit <- character()
+    for (i in seq_len(nrow(names))) {
+      n <- tolower(names$values[[i]])
+      if (grepl(n, text, fixed = TRUE)) {
+        hit <- c(hit, as.character(names$ind[[i]]))
+        text <- gsub(n, " ", text, fixed = TRUE)
+      }
+    }
+    unique(hit)
+  }
+  want <- found(target)
+  type <- unique(gold$type[gold$id %in% want])
+  got <- intersect(found(answer), gold$id[gold$type %in% type])
+  if (!length(want) || !length(got)) return(0)
+  p <- mean(got %in% want)
+  r <- mean(want %in% got)
+  if (p + r == 0) 0 else 2 * p * r / (p + r)
+}
+
 run_qa <- function(store, g) {
   questions <- utils::read.csv(here("questions.csv"))
   system <- paste("Today is 30 September 2026. Answer the question using the tools; don't guess.",
@@ -167,8 +197,11 @@ run_qa <- function(store, g) {
     task$eval(view = FALSE)
     s <- task$get_samples()
     points <- (s$score == "C") + 0.5 * (s$score == "P")
+    lists <- questions$kind %in% c("list", "hop")
+    overlap <- purrr::map2_dbl(s$result[lists], questions$target[lists], list_overlap)
     list(accuracy = mean(points),
       by_kind = if (!is.null(questions$kind)) tapply(points, questions$kind, mean),
+      list_overlap = if (any(lists)) tapply(overlap, questions$kind[lists], mean),
       wrong = tibble::tibble(id = questions$id, score = as.character(s$score), answer = s$result)[s$score != "C", ])
   })
 }
