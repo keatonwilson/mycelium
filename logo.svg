@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 139" width="240" height="278"><title>mycelium</title>
+<polygon points="60,2 117,35 117,104 60,137 3,104 3,35" fill="#2f4a3a" stroke="#c9a66b" stroke-width="3"/>
+<g fill="none" stroke="#f3ead8" stroke-linecap="round" stroke-linejoin="round">
+<path stroke-width="3.6" d="M60.0 114.0 C60.0 100.0 58.0 88.0 57.0 72.0"/>
+<path stroke-width="3.0" d="M57.0 72.0 C48.0 61.8 41.0 54.4 35.6 45.7"/>
+<path stroke-width="3.0" d="M57.0 72.0 C64.6 57.9 70.7 47.5 74.1 36.0"/>
+<path stroke-width="2.4" d="M58.8 92.9 C70.2 85.5 79.0 80.2 85.4 72.3"/>
+<path stroke-width="2.4" d="M46.0 59.6 C36.5 61.0 29.4 62.4 22.3 61.4"/>
+<path stroke-width="2.4" d="M68.0 51.3 C76.6 49.5 83.1 48.4 89.1 45.5"/>
+</g>
+<circle cx="60" cy="114" r="5" fill="#e8b04a"/>
+<circle cx="74.1" cy="36.0" r="4.4" fill="#e8b04a"/>
+<circle cx="35.6" cy="45.7" r="4.2" fill="#e8b04a"/>
+<circle cx="85.4" cy="72.3" r="4.0" fill="#e8b04a"/>
+<circle cx="22.3" cy="61.4" r="3.6" fill="#2f4a3a" stroke="#e8b04a" stroke-width="2"/>
+<circle cx="89.1" cy="45.5" r="3.6" fill="#e8b04a"/>
+</svg>

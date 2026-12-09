@@ -1,0 +1,12 @@
+pandoc: 3.8.3
+pkgdown: 2.2.1
+pkgdown_sha: ~
+articles:
+  commons: commons.html
+  mycelium: mycelium.html
+  articles/sec-filings: sec-filings.html
+  trust: trust.html
+last_built: 2026-12-09T13:35Z
+urls:
+  reference: https://keatonwilson.github.io/mycelium/reference
+  article: https://keatonwilson.github.io/mycelium/articles
