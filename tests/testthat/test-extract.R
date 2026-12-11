@@ -30,6 +30,17 @@ test_that("an endpoint missing from the entity list is added when its type is un
   expect_equal(nrow(x$facts), 1)
 })
 
+test_that("a fact with a blank endpoint is dropped and makes no nameless entity", {
+  # Seen with Haiku on a meeting transcript: from = "" became an entity named "", and the
+  # embedding call for that empty name failed the whole chunk.
+  raw <- list(PAUSED = list(
+    list(from = "", to = "Tracker", fact = "Someone paused Tracker.", evidence = "x"),
+    list(from = "Acme", to = "  ", fact = "Acme paused something.", evidence = "x")))
+  x <- parse_extraction(raw, test_schema(), "", now_utc())
+  expect_equal(nrow(x$facts), 0)
+  expect_false(any(x$entities$name == ""))
+})
+
 test_that("an empty extraction is valid and a malformed one errors", {
   expect_equal(nrow(parse_extraction(list(), test_schema(), "", now_utc())$facts), 0)
   expect_error(parse_extraction(NULL, test_schema(), "", now_utc()), class = "mycelium_error_extract")

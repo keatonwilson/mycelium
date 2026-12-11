@@ -102,7 +102,7 @@ parse_extraction <- function(raw, schema, content, time) {
 
   facts <- purrr::list_rbind(purrr::imap(schema@relations, function(rel, nm) {
     purrr::list_rbind(purrr::map(raw[[nm]], function(f) {
-      if (!is_string(f$from) || !is_string(f$to) || !is_string(f$fact) || !nzchar(trimws(f$fact))) return(NULL)
+      if (!all(purrr::map_lgl(list(f$from, f$to, f$fact), \(x) is_string(x) && nzchar(trimws(x))))) return(NULL)
       from_type <- endpoint_type(f$from, rel@from, entities)
       to_type <- endpoint_type(f$to, rel@to, entities)
       if (is.null(from_type) || is.null(to_type)) return(NULL)
