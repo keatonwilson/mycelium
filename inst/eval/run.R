@@ -36,32 +36,38 @@ make_chat <- function(system = NULL, model = get("model", envir = globalenv())) 
     params = ellmer::params(reasoning_effort = effort), echo = "none")
 }
 
-schema <- myc_schema(
-  entities = list(
-    Client = ellmer::type_object(name = ellmer::type_string("Company name")),
-    Study = ellmer::type_object(name = ellmer::type_string("Study name")),
-    Person = ellmer::type_object(name = ellmer::type_string("Full name")),
-    Vendor = ellmer::type_object(name = ellmer::type_string("Company name"))
-  ),
-  relations = list(
-    COMMISSIONED = myc_relation("Client", "Study", "The client ordered the study"),
-    CONTACT = myc_relation("Client", "Person", "The person is the client's account contact", one_per = "from"),
-    LEADS = myc_relation("Person", "Study", "The person leads the study for the research team", one_per = "to"),
-    FIELDED_BY = myc_relation("Study", "Vendor", "The vendor runs the study's fieldwork", one_per = "from"),
-    PAUSED = myc_relation("Client", "Study", "The client paused the study"),
-    RESUMED = myc_relation("Client", "Study", "The client resumed a paused study")
+# A set can bring its own schema (schema.R defining `schema`); otherwise the clients and studies one.
+if (file.exists(here("schema.R"))) source(here("schema.R"), local = TRUE) else {
+  schema <- myc_schema(
+    entities = list(
+      Client = ellmer::type_object(name = ellmer::type_string("Company name")),
+      Study = ellmer::type_object(name = ellmer::type_string("Study name")),
+      Person = ellmer::type_object(name = ellmer::type_string("Full name")),
+      Vendor = ellmer::type_object(name = ellmer::type_string("Company name"))
+    ),
+    relations = list(
+      COMMISSIONED = myc_relation("Client", "Study", "The client ordered the study"),
+      CONTACT = myc_relation("Client", "Person", "The person is the client's account contact", one_per = "from"),
+      LEADS = myc_relation("Person", "Study", "The person leads the study for the research team", one_per = "to"),
+      FIELDED_BY = myc_relation("Study", "Vendor", "The vendor runs the study's fieldwork", one_per = "from"),
+      PAUSED = myc_relation("Client", "Study", "The client paused the study"),
+      RESUMED = myc_relation("Client", "Study", "The client resumed a paused study")
+    )
   )
-)
+}
 
 store_path <- file.path(out, "store.duckdb")
 graph_path <- file.path(out, "graph.duckdb")
 norm <- function(x) trimws(gsub("\\s+", " ", tolower(x)))
 
+# MYC_EVAL_CHUNK_SIZE: ragnar's target chunk size in characters. Transcripts need larger
+# chunks than notes, since a decision takes several turns to reach.
+chunk_size <- as.numeric(Sys.getenv("MYC_EVAL_CHUNK_SIZE", "1600"))
 build_store <- function(embed = ragnar::embed_ollama()) {
   store <- ragnar::ragnar_store_create(store_path, embed = embed, overwrite = TRUE)
   for (f in sort(list.files(here("corpus"), full.names = TRUE))) {
     doc <- ragnar::MarkdownDocument(paste(readLines(f), collapse = "\n"), origin = basename(f))
-    ragnar::ragnar_store_insert(store, ragnar::markdown_chunk(doc))
+    ragnar::ragnar_store_insert(store, ragnar::markdown_chunk(doc, target_size = chunk_size))
   }
   ragnar::ragnar_store_build_index(store)
   store
@@ -89,6 +95,9 @@ add_memory <- function(store, g) {
 
 # Each note's date is the start of its file name.
 doc_time <- function(chunks) as.Date(substr(basename(chunks$source), 1, 10))
+# The day the questions are asked: MYC_EVAL_TODAY, or 30 September 2026, which is after every
+# date in the synthetic sets.
+today <- as.Date(Sys.getenv("MYC_EVAL_TODAY", "2026-09-30"))
 
 score_graph <- function(g) {
   gold_e <- utils::read.csv(here("golden-entities.csv"))
@@ -163,7 +172,7 @@ list_overlap <- function(answer, target) {
 
 run_qa <- function(store, g) {
   questions <- utils::read.csv(here("questions.csv"))
-  system <- paste("Today is 30 September 2026. Answer the question using the tools; don't guess.",
+  system <- paste(sprintf("Today is %s. Answer the question using the tools; don't guess.", format(today, "%d %B %Y")),
     "If the tools don't say, answer that you don't know. Answer in one or two sentences.")
   ragnar_chat <- function() {
     chat <- make_chat(system, qa_model)

@@ -1,0 +1,12 @@
+"relation","from","to","valid_from","valid_to"
+"POWERED_BY","red_remote","regular_battery","2026-01-12",
+"POWERED_BY","red_remote","kinetic_battery","2026-01-19","2026-01-26"
+"POWERED_BY","blue_remote","kinetic_battery","2026-02-16",
+"POWERED_BY","green_remote","regular_battery","2026-03-16",
+"EXCLUDES","red_remote","teletext","2026-01-12",
+"EXCLUDES","blue_remote","teletext","2026-02-09",
+"EXCLUDES","green_remote","teletext","2026-03-09",
+"EXCLUDES","red_remote","lcd_display","2026-01-19",
+"EXCLUDES","red_remote","talk_back","2026-01-19",
+"HAS_FEATURE","blue_remote","lost_finder","2026-02-09","2026-02-23"
+"HAS_FEATURE","green_remote","speech_recognition","2026-03-23",

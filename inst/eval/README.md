@@ -95,3 +95,60 @@ on an unstable connection, and one request waited 16 minutes despite
 The first runs found two problems in the harness: ragnar's retrieval tool keeps a list
 of chunks it has returned, and copies made by `ellmer::parallel_chat()` share it, so
 `run.R` uses a fresh chat for every question.
+
+### AMI meetings (`MYC_EVAL_SET=ami`)
+
+Twelve real meeting transcripts from the AMI Meeting Corpus (CC BY 4.0, see
+`ami/NOTICE.md`): three teams, four meetings each, designing a TV remote. Plans change
+across a series, people take on tasks, and some ideas are proposed and dropped.
+`make-ami.R` builds the transcripts (speaker turns labelled by team colour and role, as
+"Red Project Manager"; synthetic dates a week apart, since AMI meetings have none).
+The 32 questions and the answer key were written by hand from the transcripts and checked
+against AMI's own summaries, which are sometimes wrong: Red's final meeting puts an LCD back
+and drops it again, and Red's kinetic battery came with a battery backup.
+
+```sh
+Rscript inst/eval/make-ami.R                     # already run; output committed
+MYC_EVAL_SET=ami MYC_EVAL_CHUNK_SIZE=8000 Rscript inst/eval/run.R inst/eval/results/ami
+```
+
+Questions are tagged `decision`, `owner`, `change`, `proposal` and `preference`. The schema
+(`ami/schema.R`) uses only what mycelium has today, so proposals and decisions both land as
+facts. The answer key holds only 11 clear-cut facts (power sources, exclusions), so edge
+precision undercounts; read recall and dates. `MYC_EVAL_CHUNK_SIZE=8000` makes 108
+extraction calls instead of 556 at ragnar's default, and gives each chunk several turns of
+context.
+
+| Extraction | Q&A and grading | Entities | Edge recall | Dates right | Q&A: ragnar | Q&A: + mycelium | Cost |
+|---|---|---|---|---|---|---|---|
+| Haiku 5.5 | Haiku 5.5 | 21/22 | 0.82 | 77% | 85.9% | 67.2% | $0.50 |
+| Sonnet 5.5 | (not run: API credit ran out) | 20/22 | 0.82 | 77% | | | about $10 |
+
+By kind (Haiku), ragnar against + mycelium: change 0.81 / 0.38, decision 0.81 / 0.62,
+proposal 0.80 / 0.60, owner 1.00 / 1.00, preference 0.92 / 0.92. Two of the Haiku run's
+108 chunks failed on a fact with a blank endpoint (fixed since).
+
+**On meetings, mycelium makes answers worse.** Where it loses:
+
+1. **A stale "current" fact beats the transcript.** Haiku never extracted Red's switch back
+   to batteries ("Do we have kinetic as well? No. Okay, just battery."), so "kinetic" stayed
+   current, and the agent answered from it with confidence: "the records show no change".
+   Every `change` question lost this way. A wrong current fact costs more than a missing one.
+2. **The name rule blocks real changes in conversation.** Sonnet did extract that switch,
+   but neither "Red remote" nor "regular battery" appears in its chunk, so the rule that a
+   fact naming something its text doesn't mention can't end other facts made it a contest.
+   Meetings rarely repeat full names. Sonnet's graph has 35 contested facts, Haiku's 19.
+3. **Proposals are stored as facts and contest decisions.** "The Green remote is proposed to
+   be powered by a rechargeable battery" contested the decided battery fact. The Sonnet graph
+   queued 24 proposals of this kind for review.
+4. **A change within one meeting can't be ordered.** Red's last meeting adds an LCD and then
+   drops it; both facts carry the meeting's date, so they contest each other.
+5. **Agents ask about teams, which aren't entities.** `myc_history("Team Red")` and
+   `myc_list` failed with "No entity called" and the agent fell back on guesses.
+6. **A sixth relation broke extraction outright.** With 6 entity types and 6 relations,
+   every call failed with "compiled grammar is too large"; the schema went down to 5
+   relations. A user's or a suggested schema can easily reach that size.
+
+Owners and preferences were unaffected (both arms equal). Items 1 to 4 are what stance and
+attribution (proposals that never close facts, speakers on facts, order within an episode)
+are meant to fix; item 6 limits steering, which must split large schemas across calls.
