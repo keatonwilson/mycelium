@@ -145,3 +145,20 @@ test_that("search returns open proposals", {
   put(g, "document", "L. Chen", "2026-01-01", CHEN, stance = "proposed")
   expect_equal(myc_search(g, "Chen")$status, "proposed")
 })
+
+test_that("a proposal joining a contested fact doesn't raise its tier and close others", {
+  g <- stance_graph()
+  put(g, "document", "J. Rivera", "2026-01-01", RIV)
+  put(g, "agent", "L. Chen", "2026-02-01", CHEN)
+  put(g, "user", "L. Chen", "2026-02-05", CHEN, stance = "proposed")
+  expect_true(is.na(row_of(g, RIV)$valid_to))
+  expect_equal(row_of(g, CHEN)$source_tier, "agent")
+})
+
+test_that("a proposal with an end date doesn't close the fact it joins", {
+  g <- stance_graph()
+  put(g, "document", "J. Rivera", "2026-01-01", RIV)
+  put(g, "document", "J. Rivera", "2026-02-01", RIV, stance = "proposed", valid_to = "2026-03-01")
+  expect_true(is.na(row_of(g, RIV)$valid_to))
+  expect_equal(row_of(g, RIV)$status, "current")
+})

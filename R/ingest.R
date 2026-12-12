@@ -231,6 +231,8 @@ write_fact <- function(con, f, decision, ep, now) {
     write_support(con, id, f, ep)
     # A retracted fact stays retracted; the review queue shows it was stated again.
     if (isTRUE(decision$retracted)) return(none)
+    # A proposal only adds its voice: no tier upgrade, no end date, nothing settled.
+    if (fact_stance(f) == "proposed") return(none)
     settle_proposals(con, decision, f$valid_from, id, now)
     # Read now: an earlier fact in this episode may have changed it since planning.
     old_tier <- DBI::dbGetQuery(con, "SELECT source_tier FROM myc_edges WHERE edge_id = ?", params = list(id))$source_tier
