@@ -36,8 +36,14 @@ stopifnot("cfg.json" %in% seen)
 # The subscription, not the API key .Renviron sets, must pay for claude -p.
 Sys.setenv(ANTHROPIC_API_KEY = "sk-test")
 stopifnot(!"ANTHROPIC_API_KEY" %in% names(cli_env()), "PATH" %in% names(cli_env()))
-# Claude Code saves a tool result over roughly 50KB to a file the answering agent can't
-# read; six 8000-character chunks came to 71KB, three to 41KB.
+# Claude Code saves a tool result over roughly 50KB to a file; the answering agent may Read
+# those files and nothing else: not session transcripts, not the repo's answer key.
 cfg <- jsonlite::fromJSON(cli_mcp_config(tempfile()), simplifyVector = FALSE)
-stopifnot(grepl("top_k = 3", cfg$mcpServers$store$args[[2]], fixed = TRUE))
+stopifnot(grepl("top_k = 6", cfg$mcpServers$store$args[[2]], fixed = TRUE))
+options(myc_eval.cli_runner = stub('{"result":"x"}'))
+cli_answer("q", "cfg.json", "m", "sys")
+stopifnot(identical(seen[[which(seen == "--tools") + 1]], "Read"))
+rule <- grep("^Read\\(", seen, value = TRUE)
+stopifnot(length(rule) == 1, grepl("/tool-results/", rule, fixed = TRUE))
+stopifnot(!startsWith(normalizePath(cli_wd()), normalizePath(".")))
 cat("cli.R self-check passed\n")
