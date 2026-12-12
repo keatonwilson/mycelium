@@ -46,6 +46,18 @@ extraction model), `MYC_EVAL_EFFORT`, `MYC_RESOLVE_LOW` and `MYC_RESOLVE_HIGH` c
   Measured in December 2026, a run costs about $6.60 on Sonnet 5.5 and $0.35 on Haiku
   5.5; expect roughly twice the Sonnet cost on Opus 5.5.
 
+### On a Claude subscription instead of API credit
+
+`MYC_EVAL_BACKEND=cli` sends every model call through `claude -p` (Claude Code), so a run
+uses a Claude subscription's limits rather than API credit (`inst/eval/cli.R`; self-check:
+`Rscript inst/eval/test-cli.R`). Extraction and judgements are structured `--json-schema`
+calls; Q&A gives `claude -p` the store (`ragnar::mcp_serve_store()`) and, for the mycelium
+arm, the graph (`myc_mcp_server()`) as MCP tools; grading is one structured call per answer.
+Each call skips plugins, MCP servers, skills and hooks (about 1k tokens of overhead instead of
+354k) and drops `ANTHROPIC_API_KEY` from its environment, which would otherwise bill the API.
+`MYC_EVAL_CLI_JOBS` (default 4) sets how many calls run at once. Results aren't comparable with
+API runs (different system prompt and effort), so compare the two arms within one backend.
+
 ## Results, December 2026
 
 Claude Opus 5.5 at low effort, embeddings from Ollama (`embeddinggemma-2:270m`).
