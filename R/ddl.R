@@ -1,6 +1,6 @@
-schema_version <- 1L
+schema_version <- 2L
 
-ddl_v1 <- c(
+ddl <- c(
   "CREATE TABLE myc_meta (key TEXT PRIMARY KEY, value JSON)",
   "CREATE TABLE myc_episodes (
     episode_id TEXT PRIMARY KEY, kind TEXT NOT NULL, content TEXT NOT NULL, context TEXT,
@@ -27,10 +27,11 @@ ddl_v1 <- c(
     recorded_at TIMESTAMP NOT NULL, closed_at TIMESTAMP, expired_at TIMESTAMP,
     invalidated_by TEXT, episode_id TEXT NOT NULL, source_tier TEXT NOT NULL,
     contested BOOLEAN NOT NULL DEFAULT FALSE,
-    own_valid_to TIMESTAMP)",
+    own_valid_to TIMESTAMP, stance TEXT NOT NULL DEFAULT 'stated')",
   "CREATE TABLE myc_edge_support (
     edge_id TEXT NOT NULL, episode_id TEXT NOT NULL, evidence TEXT, grounded BOOLEAN NOT NULL,
-    from_mention TEXT NOT NULL, to_mention TEXT NOT NULL, PRIMARY KEY (edge_id, episode_id))",
+    from_mention TEXT NOT NULL, to_mention TEXT NOT NULL, stance TEXT NOT NULL DEFAULT 'stated',
+    said_by TEXT, PRIMARY KEY (edge_id, episode_id))",
   "CREATE TABLE myc_curation_log (
     action_id TEXT PRIMARY KEY, action TEXT NOT NULL, target_type TEXT NOT NULL,
     target_ids JSON NOT NULL, payload JSON NOT NULL, actor TEXT NOT NULL, reason TEXT,
@@ -38,6 +39,13 @@ ddl_v1 <- c(
   "CREATE TABLE myc_embeddings (
     object_type TEXT NOT NULL, object_id TEXT NOT NULL, text_hash TEXT NOT NULL,
     embedding FLOAT[] NOT NULL, PRIMARY KEY (object_type, object_id))"
+)
+
+# Format 1 to 2: who said a fact and whether it was a proposal (stance).
+migrate_v1 <- c(
+  "ALTER TABLE myc_edges ADD COLUMN stance TEXT NOT NULL DEFAULT 'stated'",
+  "ALTER TABLE myc_edge_support ADD COLUMN stance TEXT NOT NULL DEFAULT 'stated'",
+  "ALTER TABLE myc_edge_support ADD COLUMN said_by TEXT"
 )
 
 meta_get <- function(con, key) {

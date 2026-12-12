@@ -37,6 +37,17 @@ myc_graph <- function(store, schema = NULL, chat = NULL, backend = myc_backend_d
     create_tables(con, schema, store)
   }
   version <- meta_get(con, "schema_version")
+  if (identical(as.integer(version), 1L)) {
+    if (isTRUE(backend@read_only)) {
+      myc_abort(c("This graph uses file format 1 and is open read-only, so it can't be upgraded to format {schema_version}.",
+        i = "Open it writable once to upgrade it."), "version")
+    }
+    DBI::dbWithTransaction(con, {
+      purrr::walk(migrate_v1, \(x) DBI::dbExecute(con, x))
+      meta_set(con, "schema_version", schema_version)
+    })
+    version <- schema_version
+  }
   if (!identical(as.integer(version), schema_version)) {
     myc_abort("This graph uses file format {version}; this mycelium reads {schema_version}.", "version")
   }
@@ -57,7 +68,7 @@ myc_graph <- function(store, schema = NULL, chat = NULL, backend = myc_backend_d
 create_tables <- function(con, schema, store, call = caller_env()) {
   tryCatch(
     DBI::dbWithTransaction(con, {
-      purrr::walk(ddl_v1, \(x) DBI::dbExecute(con, x))
+      purrr::walk(ddl, \(x) DBI::dbExecute(con, x))
       meta_set(con, "schema_version", schema_version)
       meta_set(con, "ontology", schema_to_json(schema))
       meta_set(con, "embed_fingerprint", embed_fingerprint(store_embed(store)))

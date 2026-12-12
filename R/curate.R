@@ -341,7 +341,7 @@ apply_correct <- function(g, args, actor, vec, now) {
   created$edges <- id
   tier <- if (is_human(actor)) "human_verified" else "agent"
   from <- if (is.null(args$valid_from)) old$valid_from else as_utc(args$valid_from)
-  DBI::dbExecute(con, "INSERT INTO myc_edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, FALSE, ?)",
+  DBI::dbExecute(con, "INSERT INTO myc_edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, FALSE, ?, 'stated')",
     params = list(id, old$relation, old$from_id, to_id, args$new_fact, old$attributes, from, old$valid_to, now, ep$episode_id, tier, old$own_valid_to))
   if (!is.null(vec$fact)) write_embedding(con, "edge", id, args$new_fact, vec$fact)
   write_support(con, id, list(evidence = NA_character_, grounded = FALSE, from = names_of(old$from_id), to = names_of(to_id)), ep)

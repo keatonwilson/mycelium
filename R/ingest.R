@@ -245,10 +245,10 @@ write_fact <- function(con, f, decision, ep, now) {
   valid_to <- f$valid_to
   if (!is.null(decision$close_new) && (is.na(valid_to) || decision$close_new < valid_to)) valid_to <- decision$close_new
   contested <- length(decision$contest) > 0
-  DBI::dbExecute(con, "INSERT INTO myc_edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)",
+  DBI::dbExecute(con, "INSERT INTO myc_edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)",
     params = list(id, f$relation, f$from_id, f$to_id, f$fact, f$attributes, f$valid_from, valid_to, now,
       if (is.na(valid_to)) as.POSIXct(NA) else now, decision$closed_by %||% NA_character_,
-      ep$episode_id, ep$source_type, contested, f$valid_to))
+      ep$episode_id, ep$source_type, contested, f$valid_to, fact_stance(f)))
   if (!is.null(f$vec[[1]])) write_embedding(con, "edge", id, f$fact, f$vec[[1]])
   write_support(con, id, f, ep)
   purrr::walk(decision$close_old, \(old) close_edge(con, old, f$valid_from, id, now))
@@ -296,9 +296,11 @@ decide_log <- function(con, action_id, state, actor, reason, now, payload = NULL
 }
 
 write_support <- function(con, edge_id, f, ep) {
-  DBI::dbExecute(con, "INSERT INTO myc_edge_support VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-    params = list(edge_id, ep$episode_id, f$evidence, f$grounded, f$from, f$to))
+  DBI::dbExecute(con, "INSERT INTO myc_edge_support VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+    params = list(edge_id, ep$episode_id, f$evidence, f$grounded, f$from, f$to, fact_stance(f), f$said_by %||% NA_character_))
 }
+
+fact_stance <- function(f) f$stance %||% "stated"
 
 # Only ever shortens a fact, and never to before it starts.
 close_edge <- function(con, id, at, by, now) {
