@@ -25,9 +25,6 @@ cli_args <- function(prompt, model, system = "", mcp_config = cli_empty_mcp, too
 cli_env <- function() {
   env <- Sys.getenv()
   env <- env[!names(env) %in% c("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")]
-  # Claude Code caps an MCP tool's output at 25k tokens and spills the rest to a file the
-  # answering agent can't read; six 8000-character chunks are over that.
-  env[["MAX_MCP_OUTPUT_TOKENS"]] <- "100000"
   stats::setNames(as.character(env), names(env))
 }
 
@@ -86,12 +83,15 @@ cli_grade <- function(question, target, answer, model) {
   cli_json(prompt, schema, model)$grade %||% "I"
 }
 
+# Three chunks per search, not the API arms' six: Claude Code saves a tool result over
+# roughly 50KB to a file the answering agent can't read (six 8000-character chunks came to
+# 71KB). The agent can search again; ragnar never returns a chunk twice in one session.
 # MCP config for one arm: ragnar's store, plus mycelium's tools for the mycelium arm. Both
 # open the files read-only, so run.R must have closed its writable connections.
 cli_mcp_config <- function(store_path, graph_path = NULL) {
   r <- function(code) list(command = file.path(R.home("bin"), "Rscript"), args = list("-e", code))
   servers <- list(store = r(sprintf(
-    "ragnar::mcp_serve_store(ragnar::ragnar_store_connect('%s', read_only = TRUE), top_k = 6)", normalizePath(store_path))))
+    "ragnar::mcp_serve_store(ragnar::ragnar_store_connect('%s', read_only = TRUE), top_k = 3)", normalizePath(store_path))))
   if (!is.null(graph_path)) servers$graph <- r(sprintf(paste0(
     "suppressMessages(pkgload::load_all('%s', quiet = TRUE)); ",
     "s <- ragnar::ragnar_store_connect('%s', read_only = TRUE); ",

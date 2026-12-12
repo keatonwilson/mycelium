@@ -36,7 +36,8 @@ stopifnot("cfg.json" %in% seen)
 # The subscription, not the API key .Renviron sets, must pay for claude -p.
 Sys.setenv(ANTHROPIC_API_KEY = "sk-test")
 stopifnot(!"ANTHROPIC_API_KEY" %in% names(cli_env()), "PATH" %in% names(cli_env()))
-# Six 8000-character chunks pass Claude Code's default 25k-token MCP output cap, and the
-# answering agent has no tool to read the file it spills to.
-stopifnot(as.numeric(cli_env()[["MAX_MCP_OUTPUT_TOKENS"]]) >= 100000)
+# Claude Code saves a tool result over roughly 50KB to a file the answering agent can't
+# read; six 8000-character chunks came to 71KB, three to 41KB.
+cfg <- jsonlite::fromJSON(cli_mcp_config(tempfile()), simplifyVector = FALSE)
+stopifnot(grepl("top_k = 3", cfg$mcpServers$store$args[[2]], fixed = TRUE))
 cat("cli.R self-check passed\n")
