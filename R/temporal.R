@@ -6,19 +6,24 @@ authority <- function(x) tier_rank(x) - (x == "document")
 
 # What a contradiction between a new and an existing fact means. Pure: the model says
 # that two facts conflict, this decides which one gives way.
-edge_outcome <- function(new_tier, old_tier, new_from, old_from, new_to = NA, old_to = NA) {
+edge_outcome <- function(new_tier, old_tier, new_from, old_from, new_to = NA, old_to = NA,
+                         same_episode = FALSE, new_pos = NA, old_pos = NA) {
   if (!is.na(old_to) && old_to <= new_from) return("none")
   if (!is.na(new_to) && new_to <= old_from) return("none")
   if (authority(new_tier) < authority(old_tier)) return("contest")
   if (new_from > old_from) return("close_old")
   if (new_from < old_from) return("close_new")
+  # Same date, same source: the statement made later in the text stands.
+  if (same_episode && !is.na(new_pos) && !is.na(old_pos) && new_pos != old_pos) {
+    return(if (new_pos > old_pos) "close_old" else "close_new")
+  }
   "contest"
 }
 
 # Retracted facts are candidates too, so restating one can be recognized.
 candidate_edges <- function(g, relation, from_id, to_id, fact, vec) {
   cols <- "SELECT edge_id, relation, from_id, to_id, fact, valid_from, valid_to, source_tier, contested,
-    expired_at IS NOT NULL AS expired, stance FROM myc_edges"
+    expired_at IS NOT NULL AS expired, stance, NULL::INTEGER AS evidence_pos FROM myc_edges"
   # Exact repeats aren't subject to the limit below, however busy the entity is.
   exact <- DBI::dbGetQuery(g@con, paste(cols, "WHERE relation = ? AND from_id = ? AND to_id = ?
     AND trim(regexp_replace(lower(fact), '\\s+', ' ', 'g')) = ? ORDER BY expired, recorded_at DESC, edge_id"),
@@ -39,7 +44,8 @@ prior_facts <- function(prior, tier, index = seq_len(nrow(prior))) {
     edge_id = paste0("pending:", index, recycle0 = TRUE), relation = prior$relation,
     from_id = prior$from_id, to_id = prior$to_id, fact = prior$fact, valid_from = prior$valid_from,
     valid_to = prior$valid_to, source_tier = rep(tier, nrow(prior)), contested = rep(FALSE, nrow(prior)),
-    expired = rep(FALSE, nrow(prior)), stance = prior$stance %||% rep("stated", nrow(prior))
+    expired = rep(FALSE, nrow(prior)), stance = prior$stance %||% rep("stated", nrow(prior)),
+    evidence_pos = prior$evidence_pos %||% rep(NA_integer_, nrow(prior))
   )
 }
 
@@ -119,7 +125,8 @@ decide_fact <- function(g, f, tier, prior = prior_facts(f[0, ], tier)) {
   if (length(dup) > 0) return(settle(support(dup), adopted, reject))
   old <- cand[setdiff(verdict$contradicts, which(cand$expired | proposal)), ]
   old$outcome <- purrr::map_chr(seq_len(nrow(old)), function(i) {
-    edge_outcome(tier, old$source_tier[[i]], f$valid_from, old$valid_from[[i]], f$valid_to, old$valid_to[[i]])
+    edge_outcome(tier, old$source_tier[[i]], f$valid_from, old$valid_from[[i]], f$valid_to, old$valid_to[[i]],
+      same_episode = startsWith(old$edge_id[[i]], "pending:"), new_pos = f$evidence_pos %||% NA, old_pos = old$evidence_pos[[i]])
   })
   # A fact naming something its text doesn't mention may be about the wrong entity: it
   # goes to review rather than ending anything.

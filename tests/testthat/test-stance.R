@@ -98,3 +98,28 @@ test_that("a restated fact with an end date closes it by authority", {
   put(g, "user", "J. Rivera", "2026-02-01", RIV, valid_to = "2026-03-01")
   expect_equal(row_of(g, RIV)$valid_to, as_utc("2026-03-01"))
 })
+
+test_that("later in the same chunk wins", {
+  g <- stance_graph()
+  raw <- two(list(who = "J. Rivera", fact = RIV, stance = "decided"), list(who = "L. Chen", fact = CHEN, stance = "decided"))
+  put(g, "document", NA, "2026-02-01", "x", raw = raw, text = paste(RIV, "Later:", CHEN))
+  expect_equal(row_of(g, RIV)$valid_to, as_utc("2026-02-01"))
+  expect_equal(row_of(g, CHEN)$status, "current")
+  expect_false(RIV %in% myc_edges(g, as_of = "2026-02-01")$fact)
+  expect_false("contested" %in% myc_edges(g, NULL)$status)
+})
+
+test_that("ambiguous position", {
+  g <- stance_graph()
+  raw <- two(list(who = "J. Rivera", fact = RIV, stance = "decided"), list(who = "L. Chen", fact = CHEN, stance = "decided"))
+  raw$CONTACT[[1]]$evidence <- "words that are not in the text at all"
+  put(g, "document", NA, "2026-02-01", "x", raw = raw, text = paste("Acme: J. Rivera.", CHEN))
+  expect_equal(sort(myc_edges(g, NULL)$status), c("contested", "contested"))
+})
+
+test_that("different chunks, same date", {
+  g <- stance_graph()
+  put(g, "document", "J. Rivera", "2026-02-01", RIV)
+  put(g, "document", "L. Chen", "2026-02-01", CHEN)
+  expect_equal(sort(myc_edges(g, NULL)$status), c("contested", "contested"))
+})

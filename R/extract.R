@@ -60,6 +60,12 @@ norm_quote <- function(x) {
   trimws(gsub("\\s+", " ", x))
 }
 
+# Where a grounded quote starts in the text, to order two statements from one source.
+evidence_pos <- function(evidence, content) {
+  if (!is_grounded(evidence, content)) return(NA_integer_)
+  as.integer(regexpr(norm_quote(evidence), norm_quote(content), fixed = TRUE))
+}
+
 is_grounded <- function(evidence, content) {
   if (!is_string(evidence)) return(FALSE)
   quote <- norm_quote(evidence)
@@ -84,7 +90,7 @@ empty_facts <- function() {
     relation = character(), from = character(), from_type = character(),
     to = character(), to_type = character(), fact = character(), evidence = character(),
     grounded = logical(), named = logical(), valid_from = now_utc()[0], valid_to = now_utc()[0], attributes = character(),
-    stance = character(), said_by = character()
+    stance = character(), said_by = character(), evidence_pos = integer()
   )
 }
 
@@ -129,7 +135,7 @@ parse_extraction <- function(raw, schema, content, time) {
       tibble(
         relation = nm, from = trimws(f$from), from_type = from_type, to = trimws(f$to), to_type = to_type,
         fact = trimws(gsub("\\s+", " ", f$fact)), evidence = as.character(f$evidence %||% NA),
-        grounded = is_grounded(f$evidence, content), named = name_in_text(f$from, content) && name_in_text(f$to, content),
+        grounded = is_grounded(f$evidence, content), evidence_pos = evidence_pos(f$evidence, content), named = name_in_text(f$from, content) && name_in_text(f$to, content),
         valid_from = valid_from, valid_to = valid_to,
         attributes = if (length(f$attributes)) to_json(f$attributes) else NA_character_,
         stance = if (is_string(f$stance) && f$stance %in% stances) f$stance else "stated",
