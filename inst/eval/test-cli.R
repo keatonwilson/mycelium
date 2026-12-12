@@ -36,4 +36,7 @@ stopifnot("cfg.json" %in% seen)
 # The subscription, not the API key .Renviron sets, must pay for claude -p.
 Sys.setenv(ANTHROPIC_API_KEY = "sk-test")
 stopifnot(!"ANTHROPIC_API_KEY" %in% names(cli_env()), "PATH" %in% names(cli_env()))
+# Six 8000-character chunks pass Claude Code's default 25k-token MCP output cap, and the
+# answering agent has no tool to read the file it spills to.
+stopifnot(as.numeric(cli_env()[["MAX_MCP_OUTPUT_TOKENS"]]) >= 100000)
 cat("cli.R self-check passed\n")

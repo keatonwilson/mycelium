@@ -25,6 +25,9 @@ cli_args <- function(prompt, model, system = "", mcp_config = cli_empty_mcp, too
 cli_env <- function() {
   env <- Sys.getenv()
   env <- env[!names(env) %in% c("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")]
+  # Claude Code caps an MCP tool's output at 25k tokens and spills the rest to a file the
+  # answering agent can't read; six 8000-character chunks are over that.
+  env[["MAX_MCP_OUTPUT_TOKENS"]] <- "100000"
   stats::setNames(as.character(env), names(env))
 }
 
