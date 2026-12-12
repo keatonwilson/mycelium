@@ -60,6 +60,13 @@ norm_quote <- function(x) {
   trimws(gsub("\\s+", " ", x))
 }
 
+# The end held one value at a time must be named in full; the value it changes to only
+# needs one of its words ("regular battery" when the text says "just battery").
+endpoints_named <- function(from, from_type, to, to_type, one_per, content) {
+  name_in_text(from, content, from_type, loose = !is.null(one_per) && !"from" %in% one_per) &&
+    name_in_text(to, content, to_type, loose = !is.null(one_per) && !"to" %in% one_per)
+}
+
 # Where a grounded quote starts in the text, to order two statements from one source.
 evidence_pos <- function(evidence, content) {
   if (!is_grounded(evidence, content)) return(NA_integer_)
@@ -75,12 +82,13 @@ is_grounded <- function(evidence, content) {
 # Whether a name is in the text, ignoring case, punctuation and words like "Inc.", so a
 # known name that adds a suffix still counts. A model sometimes writes a similar known
 # name in place of the one the text uses; such a fact mustn't end the facts of the other.
-name_in_text <- function(name, text) {
+name_in_text <- function(name, text, type = NULL, loose = FALSE) {
   words <- function(x) strsplit(gsub("[^a-z0-9]+", " ", tolower(x)), " ")[[1]]
-  # Initials ("J. Rivera") are left out: a text may spell the name out.
+  # Initials ("J. Rivera") are left out: a text may spell the name out. So is the entity
+  # type's own word: a meeting about "the remote" rarely says "Red remote" in full.
   need <- setdiff(words(name)[nchar(words(name)) > 1], c("the", "and", "of", "inc", "incorporated", "ltd", "limited", "llc",
-    "co", "corp", "corporation", "company", "plc"))
-  all(need %in% words(text))
+    "co", "corp", "corporation", "company", "plc", if (!is.null(type)) c(tolower(type), paste0(tolower(type), "s"))))
+  if (loose) any(need %in% words(text)) || length(need) == 0 else all(need %in% words(text))
 }
 
 stances <- c("stated", "proposed", "decided")
@@ -135,7 +143,7 @@ parse_extraction <- function(raw, schema, content, time) {
       tibble(
         relation = nm, from = trimws(f$from), from_type = from_type, to = trimws(f$to), to_type = to_type,
         fact = trimws(gsub("\\s+", " ", f$fact)), evidence = as.character(f$evidence %||% NA),
-        grounded = is_grounded(f$evidence, content), evidence_pos = evidence_pos(f$evidence, content), named = name_in_text(f$from, content) && name_in_text(f$to, content),
+        grounded = is_grounded(f$evidence, content), evidence_pos = evidence_pos(f$evidence, content), named = endpoints_named(f$from, from_type, f$to, to_type, rel@one_per, content),
         valid_from = valid_from, valid_to = valid_to,
         attributes = if (length(f$attributes)) to_json(f$attributes) else NA_character_,
         stance = if (is_string(f$stance) && f$stance %in% stances) f$stance else "stated",
