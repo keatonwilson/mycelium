@@ -58,7 +58,12 @@ edge_rows <- function(g, ids = NULL, as_of = Sys.time(), include_superseded = FA
       coalesce((SELECT bool_or(s.grounded) FROM myc_edge_support s JOIN myc_episodes p USING (episode_id)
         WHERE s.edge_id = e.edge_id AND p.status = 'extracted' AND ", sql_vouches("p", "e"), "), FALSE)
         OR e.source_tier = 'human_verified' AS grounded,
-      ep.source, ep.source_type, ep.chunk_ref, e.recorded_at, e.invalidated_by, e.attributes, e.from_id, e.to_id
+      ep.source, ep.source_type, ep.chunk_ref, e.recorded_at, e.invalidated_by, e.attributes, e.from_id, e.to_id,
+      e.stance,
+      (SELECT any_value(s.said_by) FROM myc_edge_support s WHERE s.edge_id = e.edge_id AND s.episode_id = e.episode_id) AS said_by,
+      (SELECT string_agg(DISTINCT s.said_by, ', ') FROM myc_edges p JOIN myc_edge_support s ON s.edge_id = p.edge_id
+        WHERE p.invalidated_by = e.edge_id AND p.stance = 'proposed' AND p.from_id = e.from_id AND p.to_id = e.to_id
+          AND s.said_by IS NOT NULL) AS raised_by
     FROM myc_edges e
     JOIN myc_entities f ON f.entity_id = e.from_id
     JOIN myc_entities t ON t.entity_id = e.to_id

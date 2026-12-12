@@ -123,3 +123,25 @@ test_that("different chunks, same date", {
   put(g, "document", "L. Chen", "2026-02-01", CHEN)
   expect_equal(sort(myc_edges(g, NULL)$status), c("contested", "contested"))
 })
+
+test_that("context shows a proposal and who raised it", {
+  g <- stance_graph()
+  put(g, "document", "L. Chen", "2026-03-16", CHEN, stance = "proposed", said_by = "Ana")
+  expect_match(myc_context(myc_edges(g, NULL)), "[proposed by Ana, 2026-03-16]", fixed = TRUE)
+})
+
+test_that("a decision shows who decided and who raised it", {
+  g <- stance_graph()
+  dec <- "Acme decided its contact is L. Chen."
+  put(g, "document", "L. Chen", "2026-01-01", CHEN, stance = "proposed", said_by = "Bo")
+  put(g, "document", "L. Chen", "2026-02-01", dec, stance = "decided", said_by = "Cy")
+  line <- myc_context(myc_edges(g, NULL)[myc_edges(g, NULL)$fact == dec, ])
+  expect_match(line, "decided by Cy", fixed = TRUE)
+  expect_match(line, "raised by Bo", fixed = TRUE)
+})
+
+test_that("search returns open proposals", {
+  g <- stance_graph()
+  put(g, "document", "L. Chen", "2026-01-01", CHEN, stance = "proposed")
+  expect_equal(myc_search(g, "Chen")$status, "proposed")
+})

@@ -13,8 +13,10 @@
 #' @param max_tokens Rough size limit, at four characters per token.
 #' @param keep Which facts to keep when they don't all fit: the `"first"` or the `"last"`.
 #'   The text says how many were left out.
-#' @returns `myc_search()` returns a tibble of facts. `myc_context()` returns a string
-#'   for a prompt, with each fact's status and source.
+#' @returns `myc_search()` returns a tibble of facts. Open proposals have status
+#'   `"proposed"`; `stance`, `said_by` and `raised_by` say how a fact was put and by whom.
+#'   `myc_context()` returns a string for a prompt, with each fact's status and source, and
+#'   "[proposed by X, date]" or "[decided by X, date; raised by Y]" before it when known.
 #' @export
 myc_search <- function(g, query, as_of = Sys.time(), top_k = 10, hops = 1, include_superseded = FALSE) {
   if (!is_string(query) || !nzchar(trimws(query))) {
@@ -51,7 +53,7 @@ rrf <- function(lists, k = 60) {
 new_facts <- function(x) {
   if (!"score" %in% names(x)) x$score <- rep(NA_real_, nrow(x))
   cols <- c("edge_id", "fact", "relation", "from", "to", "valid_from", "valid_to", "status", "source_tier",
-    "support", "grounded", "source", "chunk_ref", "score")
+    "support", "grounded", "source", "chunk_ref", "score", intersect(c("stance", "said_by", "raised_by"), names(x)))
   tibble::new_tibble(x[cols], nrow = nrow(x), class = "myc_facts")
 }
 
