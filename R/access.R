@@ -50,7 +50,8 @@ edge_rows <- function(g, ids = NULL, as_of = Sys.time(), include_superseded = FA
   as_tibble(DBI::dbGetQuery(g@con, paste("
     SELECT e.edge_id, e.relation, f.name AS \"from\", t.name AS \"to\", e.fact, e.valid_from, e.valid_to,
       CASE WHEN e.expired_at IS NOT NULL THEN 'retracted' WHEN e.valid_from > $1 THEN 'future'
-        WHEN e.valid_to <= $1 THEN 'superseded' WHEN e.contested THEN 'contested' ELSE 'current' END AS status,
+        WHEN e.valid_to <= $1 THEN 'superseded' WHEN e.stance = 'proposed' THEN 'proposed'
+        WHEN e.contested THEN 'contested' ELSE 'current' END AS status,
       e.source_tier,
       (SELECT count(DISTINCT p.source) FROM myc_edge_support s JOIN myc_episodes p USING (episode_id)
         WHERE s.edge_id = e.edge_id AND p.status = 'extracted')::INTEGER AS support,

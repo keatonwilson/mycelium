@@ -36,3 +36,12 @@ status_of <- function(g, fact) {
   x$status[x$fact == fact]
 }
 queue_reasons <- function(g) myc_review_queue(g)$reason
+
+# Relations that hold one value at a time, such as a company's CEO.
+one_schema <- function(one_per = "from") {
+  myc_schema(
+    entities = list(Client = ellmer::type_object(name = ellmer::type_string()),
+      Person = ellmer::type_object(name = ellmer::type_string())),
+    relations = list(CONTACT = myc_relation("Client", "Person", "The client's account contact", one_per = one_per))
+  )
+}

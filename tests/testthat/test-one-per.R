@@ -1,11 +1,3 @@
-# Relations that hold one value at a time, such as a company's CEO.
-one_schema <- function(one_per = "from") {
-  myc_schema(
-    entities = list(Client = ellmer::type_object(name = ellmer::type_string()),
-      Person = ellmer::type_object(name = ellmer::type_string())),
-    relations = list(CONTACT = myc_relation("Client", "Person", "The client's account contact", one_per = one_per))
-  )
-}
 one_graph <- function(one_per = "from", env = parent.frame()) {
   g <- quiet_duckdb(myc_graph(local_store(env = env), schema = one_schema(one_per)))
   withr::defer(myc_close(g), envir = env)

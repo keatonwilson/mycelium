@@ -231,10 +231,11 @@ write_fact <- function(con, f, decision, ep, now) {
     write_support(con, id, f, ep)
     # A retracted fact stays retracted; the review queue shows it was stated again.
     if (isTRUE(decision$retracted)) return(none)
+    settle_proposals(con, decision, f$valid_from, id, now)
     # Read now: an earlier fact in this episode may have changed it since planning.
     old_tier <- DBI::dbGetQuery(con, "SELECT source_tier FROM myc_edges WHERE edge_id = ?", params = list(id))$source_tier
     rank <- tier_rank(ep$source_type)
-    if (rank >= tier_rank(old_tier) && !is.na(f$valid_to)) close_edge(con, id, f$valid_to, NA_character_, now)
+    if (authority(ep$source_type) >= authority(old_tier) && !is.na(f$valid_to)) close_edge(con, id, f$valid_to, NA_character_, now)
     if (rank > tier_rank(old_tier)) {
       DBI::dbExecute(con, "UPDATE myc_edges SET source_tier = ? WHERE edge_id = ?", params = list(ep$source_type, id))
       settle_challenges(con, id, f$valid_from, ep, now)
@@ -252,6 +253,7 @@ write_fact <- function(con, f, decision, ep, now) {
   if (!is.null(f$vec[[1]])) write_embedding(con, "edge", id, f$fact, f$vec[[1]])
   write_support(con, id, f, ep)
   purrr::walk(decision$close_old, \(old) close_edge(con, old, f$valid_from, id, now))
+  settle_proposals(con, decision, f$valid_from, id, now)
   purrr::walk(decision$contest, \(old) contest(con, id, old, ep$actor))
   list(added = 1L, closed = length(decision$close_old), contested = length(decision$contest), id = id)
 }
@@ -298,6 +300,11 @@ decide_log <- function(con, action_id, state, actor, reason, now, payload = NULL
 write_support <- function(con, edge_id, f, ep) {
   DBI::dbExecute(con, "INSERT INTO myc_edge_support VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
     params = list(edge_id, ep$episode_id, f$evidence, f$grounded, f$from, f$to, fact_stance(f), f$said_by %||% NA_character_))
+}
+
+# Adopted and rejected proposals both end when the deciding fact starts, pointing to it.
+settle_proposals <- function(con, decision, at, by, now) {
+  purrr::walk(c(decision$adopt, decision$reject), \(p) close_edge(con, p, at, by, now))
 }
 
 fact_stance <- function(f) f$stance %||% "stated"
