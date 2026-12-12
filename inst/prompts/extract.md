@@ -9,6 +9,8 @@ Rules:
 - Give each person's full name as the text writes it somewhere, never a surname or title alone.
 - Use the organization the text actually names. A business unit, division or subsidiary is not its parent company.
 - When a fact was already over by the source date (a former role, someone who left), set `ended` to true. When the text says when it stops, give that date as `valid_to` instead. When it will stop later on a date the text doesn't give (when a successor starts), leave both empty.
+- `stance` is `proposed` when someone suggests, asks about or floats something and the text doesn't show it agreed; `decided` when the text shows it settled ("we'll go with", "agreed", "so that's decided"); `stated` otherwise.
+- `said_by` is the speaker or author as the text labels them ("Red Project Manager"), or empty when the text doesn't say who.
 - When an entity matches one of the known names, use that exact name.
 - Return empty lists when nothing fits the schema.
 

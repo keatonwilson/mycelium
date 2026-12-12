@@ -12,6 +12,8 @@ extraction_type <- function(schema) {
       valid_from = ellmer::type_string("YYYY-MM-DD; YYYY-MM or YYYY when the text gives only a month or year; empty when it doesn't say"),
       valid_to = ellmer::type_string("YYYY-MM-DD; YYYY-MM or YYYY when the text gives only a month or year; empty when it doesn't say"),
       ended = ellmer::type_boolean("TRUE when this was already over by the source date, such as a former role"),
+      stance = ellmer::type_enum(stances, "proposed: suggested or floated, not shown agreed; decided: shown settled; stated: otherwise"),
+      said_by = ellmer::type_string("Who said it, as the text labels the speaker or author; empty when it doesn't say"),
       !!!(if (!is.null(r@attributes)) list(attributes = r@attributes))
     )
     ellmer::type_array(item, r@description)
@@ -75,11 +77,14 @@ name_in_text <- function(name, text) {
   all(need %in% words(text))
 }
 
+stances <- c("stated", "proposed", "decided")
+
 empty_facts <- function() {
   tibble(
     relation = character(), from = character(), from_type = character(),
     to = character(), to_type = character(), fact = character(), evidence = character(),
-    grounded = logical(), named = logical(), valid_from = now_utc()[0], valid_to = now_utc()[0], attributes = character()
+    grounded = logical(), named = logical(), valid_from = now_utc()[0], valid_to = now_utc()[0], attributes = character(),
+    stance = character(), said_by = character()
   )
 }
 
@@ -126,7 +131,9 @@ parse_extraction <- function(raw, schema, content, time) {
         fact = trimws(gsub("\\s+", " ", f$fact)), evidence = as.character(f$evidence %||% NA),
         grounded = is_grounded(f$evidence, content), named = name_in_text(f$from, content) && name_in_text(f$to, content),
         valid_from = valid_from, valid_to = valid_to,
-        attributes = if (length(f$attributes)) to_json(f$attributes) else NA_character_
+        attributes = if (length(f$attributes)) to_json(f$attributes) else NA_character_,
+        stance = if (is_string(f$stance) && f$stance %in% stances) f$stance else "stated",
+        said_by = if (is_string(f$said_by) && nzchar(trimws(f$said_by))) trimws(f$said_by) else NA_character_
       )
     }))
   }))
