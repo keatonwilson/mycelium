@@ -164,3 +164,27 @@ proposal 0.80 / 0.60, owner 1.00 / 1.00, preference 0.92 / 0.92. Two of the Haik
 Owners and preferences were unaffected (both arms equal). Items 1 to 4 are what stance and
 attribution (proposals that never close facts, speakers on facts, order within an episode)
 are meant to fix; item 6 limits steering, which must split large schemas across calls.
+
+#### Stance and attribution (December 2026), on the subscription backend
+
+Facts now carry a stance (`stated`, `proposed`, `decided`) and who said them; proposals never
+close or contest facts, later decisions adopt or reject them, a later statement in the same
+chunk wins, and the name rule no longer needs the type's own word or the whole name of a
+one-at-a-time value. Both graphs built through `claude -p` with Haiku 5.5:
+
+| Graph | Entities | Edge recall | Dates right | Contested |
+|---|---|---|---|---|
+| Before stance | 21/22 | 0.91 | 77% | 27 of 345 facts (7.8%) |
+| With stance | 22/22 | 0.91 | 85% | 22 of 500 facts (4.4%) |
+
+- Red's final "Okay, just battery." now closes the earlier plan instead of being contested.
+- 189 of 500 facts are proposals ("may run on", "could be powered by"); before, all were facts.
+- The stance prompt leans cautious: Red's 19 January move to kinetic ("I really like this
+  kinetic thing … what does anybody think?") and Blue's kinetic choice at its third meeting came
+  out as proposals, so the graph misses kinetic as Red's plan in between.
+
+**Q&A on the subscription backend isn't reliable yet**, so there are no answer scores here.
+Through `claude -p` the ragnar arm scored 22% to 55% across attempts, against 85.9% for the same
+tool and store through the API: its answers often said the store held only Team Red's
+meetings, though a direct search returns the right ones. Measure answers through the API
+(`MYC_EVAL_BACKEND` unset) with `run.R <dir> qa` on an existing graph.
