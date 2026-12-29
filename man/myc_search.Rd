@@ -40,7 +40,7 @@ The text says how many were left out.}
 \code{myc_search()} returns a tibble of facts. Open proposals have status
 \code{"proposed"}; \code{stance}, \code{said_by} and \code{raised_by} say how a fact was put and by whom.
 \code{myc_context()} returns a string for a prompt, with each fact's status and source, and
-"\link{proposed by X, date}" or "\link{decided by X, date; raised by Y}" before it when known.
+\verb{[proposed by X, date]} or \verb{[decided by X, date; raised by Y]} before it when known.
 }
 \description{
 Combines keyword search, embedding search and the graph neighborhood of the
