@@ -188,3 +188,15 @@ Through `claude -p` the ragnar arm scored 22% to 55% across attempts, against 85
 tool and store through the API: its answers often said the store held only Team Red's
 meetings, though a direct search returns the right ones. Measure answers through the API
 (`MYC_EVAL_BACKEND` unset) with `run.R <dir> qa` on an existing graph.
+
+Both graphs answered through the API (29 December 2026, Haiku 5.5, one run each, $0.57):
+
+| Graph | Q&A: ragnar | Q&A: + mycelium | change | decision | proposal |
+|---|---|---|---|---|---|
+| Before stance | 81% | 73% | 0.63 / 0.75 | 0.81 / 0.63 | 0.70 / 0.40 |
+| With stance | 77% | 77% | 0.56 / 0.56 | 0.75 / 0.81 | 0.60 / 0.60 |
+
+By kind: ragnar / + mycelium. The ragnar arm is the same setup in both rows and moved 5 points,
+so differences of that size are noise. With stance, mycelium no longer does worse than ragnar
+on meetings, but doesn't do better either. It still misses Red's kinetic plan of 19 January
+(extracted as a proposal), and agents still ask `myc_list` about teams, which aren't entities.
