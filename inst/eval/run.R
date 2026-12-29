@@ -36,32 +36,38 @@ make_chat <- function(system = NULL, model = get("model", envir = globalenv())) 
     params = ellmer::params(reasoning_effort = effort), echo = "none")
 }
 
-schema <- myc_schema(
-  entities = list(
-    Client = ellmer::type_object(name = ellmer::type_string("Company name")),
-    Study = ellmer::type_object(name = ellmer::type_string("Study name")),
-    Person = ellmer::type_object(name = ellmer::type_string("Full name")),
-    Vendor = ellmer::type_object(name = ellmer::type_string("Company name"))
-  ),
-  relations = list(
-    COMMISSIONED = myc_relation("Client", "Study", "The client ordered the study"),
-    CONTACT = myc_relation("Client", "Person", "The person is the client's account contact", one_per = "from"),
-    LEADS = myc_relation("Person", "Study", "The person leads the study for the research team", one_per = "to"),
-    FIELDED_BY = myc_relation("Study", "Vendor", "The vendor runs the study's fieldwork", one_per = "from"),
-    PAUSED = myc_relation("Client", "Study", "The client paused the study"),
-    RESUMED = myc_relation("Client", "Study", "The client resumed a paused study")
+# A set can bring its own schema (schema.R defining `schema`); otherwise the clients and studies one.
+if (file.exists(here("schema.R"))) source(here("schema.R"), local = TRUE) else {
+  schema <- myc_schema(
+    entities = list(
+      Client = ellmer::type_object(name = ellmer::type_string("Company name")),
+      Study = ellmer::type_object(name = ellmer::type_string("Study name")),
+      Person = ellmer::type_object(name = ellmer::type_string("Full name")),
+      Vendor = ellmer::type_object(name = ellmer::type_string("Company name"))
+    ),
+    relations = list(
+      COMMISSIONED = myc_relation("Client", "Study", "The client ordered the study"),
+      CONTACT = myc_relation("Client", "Person", "The person is the client's account contact", one_per = "from"),
+      LEADS = myc_relation("Person", "Study", "The person leads the study for the research team", one_per = "to"),
+      FIELDED_BY = myc_relation("Study", "Vendor", "The vendor runs the study's fieldwork", one_per = "from"),
+      PAUSED = myc_relation("Client", "Study", "The client paused the study"),
+      RESUMED = myc_relation("Client", "Study", "The client resumed a paused study")
+    )
   )
-)
+}
 
 store_path <- file.path(out, "store.duckdb")
 graph_path <- file.path(out, "graph.duckdb")
 norm <- function(x) trimws(gsub("\\s+", " ", tolower(x)))
 
+# MYC_EVAL_CHUNK_SIZE: ragnar's target chunk size in characters. Transcripts need larger
+# chunks than notes, since a decision takes several turns to reach.
+chunk_size <- as.numeric(Sys.getenv("MYC_EVAL_CHUNK_SIZE", "1600"))
 build_store <- function(embed = ragnar::embed_ollama()) {
   store <- ragnar::ragnar_store_create(store_path, embed = embed, overwrite = TRUE)
   for (f in sort(list.files(here("corpus"), full.names = TRUE))) {
     doc <- ragnar::MarkdownDocument(paste(readLines(f), collapse = "\n"), origin = basename(f))
-    ragnar::ragnar_store_insert(store, ragnar::markdown_chunk(doc))
+    ragnar::ragnar_store_insert(store, ragnar::markdown_chunk(doc, target_size = chunk_size))
   }
   ragnar::ragnar_store_build_index(store)
   store
@@ -89,6 +95,9 @@ add_memory <- function(store, g) {
 
 # Each note's date is the start of its file name.
 doc_time <- function(chunks) as.Date(substr(basename(chunks$source), 1, 10))
+# The day the questions are asked: MYC_EVAL_TODAY, or 30 September 2026, which is after every
+# date in the synthetic sets.
+today <- as.Date(Sys.getenv("MYC_EVAL_TODAY", "2026-09-30"))
 
 score_graph <- function(g) {
   gold_e <- utils::read.csv(here("golden-entities.csv"))
@@ -163,7 +172,7 @@ list_overlap <- function(answer, target) {
 
 run_qa <- function(store, g) {
   questions <- utils::read.csv(here("questions.csv"))
-  system <- paste("Today is 30 September 2026. Answer the question using the tools; don't guess.",
+  system <- paste(sprintf("Today is %s. Answer the question using the tools; don't guess.", format(today, "%d %B %Y")),
     "If the tools don't say, answer that you don't know. Answer in one or two sentences.")
   ragnar_chat <- function() {
     chat <- make_chat(system, qa_model)
@@ -196,17 +205,43 @@ run_qa <- function(store, g) {
     )
     task$eval(view = FALSE)
     s <- task$get_samples()
-    points <- (s$score == "C") + 0.5 * (s$score == "P")
-    lists <- questions$kind %in% c("list", "hop")
-    overlap <- purrr::map2_dbl(s$result[lists], questions$target[lists], list_overlap)
-    list(accuracy = mean(points),
-      by_kind = if (!is.null(questions$kind)) tapply(points, questions$kind, mean),
-      list_overlap = if (any(lists)) tapply(overlap, questions$kind[lists], mean),
-      wrong = tibble::tibble(id = questions$id, score = as.character(s$score), answer = s$result)[s$score != "C", ])
+    qa_summary(questions, as.character(s$score), s$result)
   })
 }
 
-results <- list(model = model, qa_model = qa_model, grader_model = grader_model, effort = effort,
+qa_summary <- function(questions, score, answer) {
+  points <- (score == "C") + 0.5 * (score == "P")
+  lists <- questions$kind %in% c("list", "hop")
+  overlap <- purrr::map2_dbl(answer[lists], questions$target[lists], list_overlap)
+  list(accuracy = mean(points),
+    by_kind = if (!is.null(questions$kind)) tapply(points, questions$kind, mean),
+    list_overlap = if (any(lists)) tapply(overlap, questions$kind[lists], mean),
+    wrong = tibble::tibble(id = questions$id, score = score, answer = answer)[score != "C", ])
+}
+
+# The same questions through claude -p, with the store and graph as MCP servers. They open
+# the files read-only, so this session's connections must be closed first.
+run_qa_cli <- function() {
+  questions <- utils::read.csv(here("questions.csv"))
+  system <- paste(sprintf("Today is %s. Answer the question using the tools; don't guess.", format(today, "%d %B %Y")),
+    "If the tools don't say, answer that you don't know. Answer in one or two sentences.")
+  arms <- list(ragnar = cli_mcp_config(store_path), mycelium = cli_mcp_config(store_path, graph_path))
+  purrr::map(arms, function(cfg) {
+    answers <- unlist(cli_map(questions$input, \(q) cli_answer(q, cfg, qa_model, system)))
+    score <- unlist(cli_map(seq_len(nrow(questions)), \(i) cli_grade(questions$input[[i]], questions$target[[i]], answers[[i]], grader_model)))
+    qa_summary(questions, score, answers)
+  })
+}
+
+# MYC_EVAL_BACKEND=cli: every model call goes through claude -p on a Claude subscription.
+backend <- Sys.getenv("MYC_EVAL_BACKEND", "api")
+if (backend == "cli") {
+  source("inst/eval/cli.R")
+  utils::assignInNamespace("llm_extract", cli_extract, "mycelium")
+  utils::assignInNamespace("llm_judge", cli_judge, "mycelium")
+}
+
+results <- list(backend = backend, model = model, qa_model = qa_model, grader_model = grader_model, effort = effort,
   resolve = c(low = getOption("mycelium.resolve_low", 0.75), high = getOption("mycelium.resolve_high", 0.92)))
 if (nzchar(Sys.getenv("MYC_EVAL_DRY"))) {
   store <- build_store(embed = NULL)
@@ -240,7 +275,15 @@ if ("graph" %in% steps) {
   g <- myc_graph(store, chat = make_chat(), backend = myc_backend_duckdb(path = graph_path))
 }
 if ("score" %in% steps) results$graph <- score_graph(g)
-if ("qa" %in% steps) results$qa <- run_qa(store, g)
-results$cost <- as.data.frame(ellmer::token_usage())
+if ("qa" %in% steps) {
+  if (backend == "cli") {
+    myc_close(g)
+    DBI::dbDisconnect(store@con, shutdown = TRUE)
+    results$qa <- run_qa_cli()
+  } else {
+    results$qa <- run_qa(store, g)
+  }
+}
+if (backend == "api") results$cost <- as.data.frame(ellmer::token_usage())
 saveRDS(results, file.path(out, paste0("results-", format(Sys.time(), "%Y%m%d-%H%M%S"), ".rds")))
 str(results, max.level = 3, give.attr = FALSE)

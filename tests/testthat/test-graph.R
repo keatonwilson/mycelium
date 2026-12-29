@@ -23,7 +23,7 @@ test_that("all nine tables exist and meta records the version", {
     DBI::dbListTables(g@con),
     paste0("myc_", c("meta", "episodes", "entities", "aliases", "edges", "edge_support", "curation_log", "embeddings", "attributes"))
   )
-  expect_equal(meta_get(g@con, "schema_version"), 1L)
+  expect_equal(meta_get(g@con, "schema_version"), 2L)
 })
 
 test_that("creation needs a schema and a changed schema errors", {
@@ -51,6 +51,39 @@ test_that("a newer file format is refused", {
   meta_set(g@con, "schema_version", 99L)
   myc_close(g)
   expect_error(quiet_duckdb(myc_graph(local_store(), backend = b)), class = "mycelium_error_version")
+})
+
+# A version-1 file: today's tables without the columns format 2 added.
+v1_graph <- function(path) {
+  b <- myc_backend_duckdb(path)
+  g <- quiet_duckdb(myc_graph(local_store(), schema = test_schema(), backend = b))
+  DBI::dbExecute(g@con, "INSERT INTO myc_edges (edge_id, relation, from_id, to_id, fact, valid_from, recorded_at, episode_id, source_tier)
+    VALUES ('edg_1', 'PAUSED', 'ent_1', 'ent_2', 'Acme paused Tracker.', now(), now(), 'epi_1', 'document')")
+  DBI::dbExecute(g@con, "INSERT INTO myc_edge_support (edge_id, episode_id, grounded, from_mention, to_mention)
+    VALUES ('edg_1', 'epi_1', TRUE, 'Acme', 'Tracker')")
+  for (sql in c("ALTER TABLE myc_edges DROP COLUMN stance", "ALTER TABLE myc_edge_support DROP COLUMN stance",
+    "ALTER TABLE myc_edge_support DROP COLUMN said_by")) DBI::dbExecute(g@con, sql)
+  meta_set(g@con, "schema_version", 1L)
+  myc_close(g)
+  b
+}
+
+test_that("a version-1 graph is migrated to version 2 on open", {
+  b <- v1_graph(withr::local_tempfile(fileext = ".duckdb"))
+  g <- quiet_duckdb(myc_graph(local_store(), backend = b))
+  withr::defer(myc_close(g))
+  expect_equal(meta_get(g@con, "schema_version"), 2L)
+  expect_equal(DBI::dbGetQuery(g@con, "SELECT stance FROM myc_edges")$stance, "stated")
+  s <- DBI::dbGetQuery(g@con, "SELECT stance, said_by FROM myc_edge_support")
+  expect_equal(s$stance, "stated")
+  expect_true(is.na(s$said_by))
+})
+
+test_that("a version-1 graph opened read-only says to open it writable once", {
+  path <- withr::local_tempfile(fileext = ".duckdb")
+  v1_graph(path)
+  b <- myc_backend_duckdb(path, read_only = TRUE)
+  expect_error(quiet_duckdb(myc_graph(local_store(), backend = b)), "read-only", class = "mycelium_error_version")
 })
 
 test_that("colocation writes into the store and needs it writable", {

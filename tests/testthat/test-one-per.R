@@ -1,11 +1,3 @@
-# Relations that hold one value at a time, such as a company's CEO.
-one_schema <- function(one_per = "from") {
-  myc_schema(
-    entities = list(Client = ellmer::type_object(name = ellmer::type_string()),
-      Person = ellmer::type_object(name = ellmer::type_string())),
-    relations = list(CONTACT = myc_relation("Client", "Person", "The client's account contact", one_per = one_per))
-  )
-}
 one_graph <- function(one_per = "from", env = parent.frame()) {
   g <- quiet_duckdb(myc_graph(local_store(env = env), schema = one_schema(one_per)))
   withr::defer(myc_close(g), envir = env)
@@ -124,4 +116,30 @@ test_that("a fact naming an entity its text doesn't mention can't end another fa
   x <- facts(g)
   expect_true(is.na(x$valid_to[x$fact == RIV]))
   expect_equal(x$status[x$fact == CHEN], "contested")
+})
+
+test_that("the type's own word isn't required", {
+  expect_true(name_in_text("Red remote", "Red Project Manager: just battery", type = "Remote"))
+  text <- "Castellan Foods commissioned the Castellan Foods Brand Tracker. Harbor & Pine renewed."
+  expect_false(name_in_text("Castellan Foods Ad Effectiveness Study", text, type = "Study"))
+})
+
+test_that("the value end of a one_per relation needs one word", {
+  s <- myc_schema(
+    entities = list(Remote = ellmer::type_object(name = ellmer::type_string()),
+      PowerSource = ellmer::type_object(name = ellmer::type_string())),
+    relations = list(POWERED_BY = myc_relation("Remote", "PowerSource", one_per = "from")))
+  g <- quiet_duckdb(myc_graph(local_store(), schema = s))
+  withr::defer(myc_close(g))
+  power <- function(source, fact, evidence) list(Remote = list(list(name = "Red remote")),
+    PowerSource = list(list(name = source)),
+    POWERED_BY = list(list(from = "Red remote", to = source, fact = fact, evidence = evidence)))
+  kinetic <- "The Red remote will use a kinetic battery."
+  put(g, "document", NA, "2026-01-19", kinetic, raw = power("kinetic battery", kinetic, kinetic))
+  said <- "Red Project Manager: Do we have kinetic as well? No. Okay, just battery."
+  regular <- "The Red remote will use a regular battery."
+  put(g, "document", NA, "2026-01-26", regular, raw = power("regular battery", regular, "Okay, just battery."), text = said)
+  x <- myc_edges(g, NULL)
+  expect_equal(x$valid_to[x$fact == kinetic], as_utc("2026-01-26"))
+  expect_equal(x$status[x$fact == regular], "current")
 })

@@ -46,6 +46,18 @@ extraction model), `MYC_EVAL_EFFORT`, `MYC_RESOLVE_LOW` and `MYC_RESOLVE_HIGH` c
   Measured in December 2026, a run costs about $6.60 on Sonnet 5.5 and $0.35 on Haiku
   5.5; expect roughly twice the Sonnet cost on Opus 5.5.
 
+### On a Claude subscription instead of API credit
+
+`MYC_EVAL_BACKEND=cli` sends every model call through `claude -p` (Claude Code), so a run
+uses a Claude subscription's limits rather than API credit (`inst/eval/cli.R`; self-check:
+`Rscript inst/eval/test-cli.R`). Extraction and judgements are structured `--json-schema`
+calls; Q&A gives `claude -p` the store (`ragnar::mcp_serve_store()`) and, for the mycelium
+arm, the graph (`myc_mcp_server()`) as MCP tools; grading is one structured call per answer.
+Each call skips plugins, MCP servers, skills and hooks (about 1k tokens of overhead instead of
+354k) and drops `ANTHROPIC_API_KEY` from its environment, which would otherwise bill the API.
+`MYC_EVAL_CLI_JOBS` (default 4) sets how many calls run at once. Results aren't comparable with
+API runs (different system prompt and effort), so compare the two arms within one backend.
+
 ## Results, December 2026
 
 Claude Opus 5.5 at low effort, embeddings from Ollama (`embeddinggemma-2:270m`).
@@ -95,3 +107,96 @@ on an unstable connection, and one request waited 16 minutes despite
 The first runs found two problems in the harness: ragnar's retrieval tool keeps a list
 of chunks it has returned, and copies made by `ellmer::parallel_chat()` share it, so
 `run.R` uses a fresh chat for every question.
+
+### AMI meetings (`MYC_EVAL_SET=ami`)
+
+Twelve real meeting transcripts from the AMI Meeting Corpus (CC BY 4.0, see
+`ami/NOTICE.md`): three teams, four meetings each, designing a TV remote. Plans change
+across a series, people take on tasks, and some ideas are proposed and dropped.
+`make-ami.R` builds the transcripts (speaker turns labelled by team colour and role, as
+"Red Project Manager"; synthetic dates a week apart, since AMI meetings have none).
+The 32 questions and the answer key were written by hand from the transcripts and checked
+against AMI's own summaries, which are sometimes wrong: Red's final meeting puts an LCD back
+and drops it again, and Red's kinetic battery came with a battery backup.
+
+```sh
+Rscript inst/eval/make-ami.R                     # already run; output committed
+MYC_EVAL_SET=ami MYC_EVAL_CHUNK_SIZE=8000 Rscript inst/eval/run.R inst/eval/results/ami
+```
+
+Questions are tagged `decision`, `owner`, `change`, `proposal` and `preference`. The schema
+(`ami/schema.R`) uses only what mycelium has today, so proposals and decisions both land as
+facts. The answer key holds only 11 clear-cut facts (power sources, exclusions), so edge
+precision undercounts; read recall and dates. `MYC_EVAL_CHUNK_SIZE=8000` makes 108
+extraction calls instead of 556 at ragnar's default, and gives each chunk several turns of
+context.
+
+| Extraction | Q&A and grading | Entities | Edge recall | Dates right | Q&A: ragnar | Q&A: + mycelium | Cost |
+|---|---|---|---|---|---|---|---|
+| Haiku 5.5 | Haiku 5.5 | 21/22 | 0.82 | 77% | 85.9% | 67.2% | $0.50 |
+| Sonnet 5.5 | (not run: API credit ran out) | 20/22 | 0.82 | 77% | | | about $10 |
+
+By kind (Haiku), ragnar against + mycelium: change 0.81 / 0.38, decision 0.81 / 0.62,
+proposal 0.80 / 0.60, owner 1.00 / 1.00, preference 0.92 / 0.92. Two of the Haiku run's
+108 chunks failed on a fact with a blank endpoint (fixed since).
+
+**On meetings, mycelium makes answers worse.** Where it loses:
+
+1. **A stale "current" fact beats the transcript.** Haiku never extracted Red's switch back
+   to batteries ("Do we have kinetic as well? No. Okay, just battery."), so "kinetic" stayed
+   current, and the agent answered from it with confidence: "the records show no change".
+   Every `change` question lost this way. A wrong current fact costs more than a missing one.
+2. **The name rule blocks real changes in conversation.** Sonnet did extract that switch,
+   but neither "Red remote" nor "regular battery" appears in its chunk, so the rule that a
+   fact naming something its text doesn't mention can't end other facts made it a contest.
+   Meetings rarely repeat full names. Sonnet's graph has 35 contested facts, Haiku's 19.
+3. **Proposals are stored as facts and contest decisions.** "The Green remote is proposed to
+   be powered by a rechargeable battery" contested the decided battery fact. The Sonnet graph
+   queued 24 proposals of this kind for review.
+4. **A change within one meeting can't be ordered.** Red's last meeting adds an LCD and then
+   drops it; both facts carry the meeting's date, so they contest each other.
+5. **Agents ask about teams, which aren't entities.** `myc_history("Team Red")` and
+   `myc_list` failed with "No entity called" and the agent fell back on guesses.
+6. **A sixth relation broke extraction outright.** With 6 entity types and 6 relations,
+   every call failed with "compiled grammar is too large"; the schema went down to 5
+   relations. A user's or a suggested schema can easily reach that size.
+
+Owners and preferences were unaffected (both arms equal). Items 1 to 4 are what stance and
+attribution (proposals that never close facts, speakers on facts, order within an episode)
+are meant to fix; item 6 limits steering, which must split large schemas across calls.
+
+#### Stance and attribution (December 2026), on the subscription backend
+
+Facts now carry a stance (`stated`, `proposed`, `decided`) and who said them; proposals never
+close or contest facts, later decisions adopt or reject them, a later statement in the same
+chunk wins, and the name rule no longer needs the type's own word or the whole name of a
+one-at-a-time value. Both graphs built through `claude -p` with Haiku 5.5:
+
+| Graph | Entities | Edge recall | Dates right | Contested |
+|---|---|---|---|---|
+| Before stance | 21/22 | 0.91 | 77% | 27 of 345 facts (7.8%) |
+| With stance | 22/22 | 0.91 | 85% | 22 of 500 facts (4.4%) |
+
+- Red's final "Okay, just battery." now closes the earlier plan instead of being contested.
+- 189 of 500 facts are proposals ("may run on", "could be powered by"); before, all were facts.
+- The stance prompt leans cautious: Red's 19 January move to kinetic ("I really like this
+  kinetic thing … what does anybody think?") and Blue's kinetic choice at its third meeting came
+  out as proposals, so the graph misses kinetic as Red's plan in between.
+
+**Q&A on the subscription backend isn't reliable yet**, so there are no answer scores here.
+Through `claude -p` the ragnar arm scored 22% to 55% across attempts, against 85.9% for the same
+tool and store through the API: its answers often said the store held only Team Red's
+meetings, though a direct search returns the right ones. Measure answers through the API
+(`MYC_EVAL_BACKEND` unset) with `run.R <dir> qa` on an existing graph.
+
+Both graphs answered through the API (29 December 2026, Haiku 5.5, one run each, $0.57):
+
+| Graph | Q&A: ragnar | Q&A: + mycelium | change | decision | proposal |
+|---|---|---|---|---|---|
+| Before stance | 81% | 73% | 0.63 / 0.75 | 0.81 / 0.63 | 0.70 / 0.40 |
+| With stance | 77% | 77% | 0.56 / 0.56 | 0.75 / 0.81 | 0.60 / 0.60 |
+
+By kind: ragnar / + mycelium. The ragnar arm is the same setup in both rows and moved 5 points,
+so differences of that size are noise. With stance, mycelium no longer does worse than ragnar
+on meetings, but doesn't do better either. It still misses Red's kinetic plan of 19 January
+(extracted as a proposal), and agents still ask `myc_list` about teams, which aren't entities.

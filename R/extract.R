@@ -12,6 +12,8 @@ extraction_type <- function(schema) {
       valid_from = ellmer::type_string("YYYY-MM-DD; YYYY-MM or YYYY when the text gives only a month or year; empty when it doesn't say"),
       valid_to = ellmer::type_string("YYYY-MM-DD; YYYY-MM or YYYY when the text gives only a month or year; empty when it doesn't say"),
       ended = ellmer::type_boolean("TRUE when this was already over by the source date, such as a former role"),
+      stance = ellmer::type_enum(stances, "proposed: suggested or floated, not shown agreed; decided: shown settled; stated: otherwise"),
+      said_by = ellmer::type_string("Who said it, as the text labels the speaker or author; empty when it doesn't say"),
       !!!(if (!is.null(r@attributes)) list(attributes = r@attributes))
     )
     ellmer::type_array(item, r@description)
@@ -58,6 +60,19 @@ norm_quote <- function(x) {
   trimws(gsub("\\s+", " ", x))
 }
 
+# The end held one value at a time must be named in full; the value it changes to only
+# needs one of its words ("regular battery" when the text says "just battery").
+endpoints_named <- function(from, from_type, to, to_type, one_per, content) {
+  name_in_text(from, content, from_type, loose = !is.null(one_per) && !"from" %in% one_per) &&
+    name_in_text(to, content, to_type, loose = !is.null(one_per) && !"to" %in% one_per)
+}
+
+# Where a grounded quote starts in the text, to order two statements from one source.
+evidence_pos <- function(evidence, content) {
+  if (!is_grounded(evidence, content)) return(NA_integer_)
+  as.integer(regexpr(norm_quote(evidence), norm_quote(content), fixed = TRUE))
+}
+
 is_grounded <- function(evidence, content) {
   if (!is_string(evidence)) return(FALSE)
   quote <- norm_quote(evidence)
@@ -67,19 +82,23 @@ is_grounded <- function(evidence, content) {
 # Whether a name is in the text, ignoring case, punctuation and words like "Inc.", so a
 # known name that adds a suffix still counts. A model sometimes writes a similar known
 # name in place of the one the text uses; such a fact mustn't end the facts of the other.
-name_in_text <- function(name, text) {
+name_in_text <- function(name, text, type = NULL, loose = FALSE) {
   words <- function(x) strsplit(gsub("[^a-z0-9]+", " ", tolower(x)), " ")[[1]]
-  # Initials ("J. Rivera") are left out: a text may spell the name out.
+  # Initials ("J. Rivera") are left out: a text may spell the name out. So is the entity
+  # type's own word: a meeting about "the remote" rarely says "Red remote" in full.
   need <- setdiff(words(name)[nchar(words(name)) > 1], c("the", "and", "of", "inc", "incorporated", "ltd", "limited", "llc",
-    "co", "corp", "corporation", "company", "plc"))
-  all(need %in% words(text))
+    "co", "corp", "corporation", "company", "plc", if (!is.null(type)) c(tolower(type), paste0(tolower(type), "s"))))
+  if (loose) any(need %in% words(text)) || length(need) == 0 else all(need %in% words(text))
 }
+
+stances <- c("stated", "proposed", "decided")
 
 empty_facts <- function() {
   tibble(
     relation = character(), from = character(), from_type = character(),
     to = character(), to_type = character(), fact = character(), evidence = character(),
-    grounded = logical(), named = logical(), valid_from = now_utc()[0], valid_to = now_utc()[0], attributes = character()
+    grounded = logical(), named = logical(), valid_from = now_utc()[0], valid_to = now_utc()[0], attributes = character(),
+    stance = character(), said_by = character(), evidence_pos = integer()
   )
 }
 
@@ -102,7 +121,7 @@ parse_extraction <- function(raw, schema, content, time) {
 
   facts <- purrr::list_rbind(purrr::imap(schema@relations, function(rel, nm) {
     purrr::list_rbind(purrr::map(raw[[nm]], function(f) {
-      if (!is_string(f$from) || !is_string(f$to) || !is_string(f$fact) || !nzchar(trimws(f$fact))) return(NULL)
+      if (!all(purrr::map_lgl(list(f$from, f$to, f$fact), \(x) is_string(x) && nzchar(trimws(x))))) return(NULL)
       from_type <- endpoint_type(f$from, rel@from, entities)
       to_type <- endpoint_type(f$to, rel@to, entities)
       if (is.null(from_type) || is.null(to_type)) return(NULL)
@@ -124,9 +143,11 @@ parse_extraction <- function(raw, schema, content, time) {
       tibble(
         relation = nm, from = trimws(f$from), from_type = from_type, to = trimws(f$to), to_type = to_type,
         fact = trimws(gsub("\\s+", " ", f$fact)), evidence = as.character(f$evidence %||% NA),
-        grounded = is_grounded(f$evidence, content), named = name_in_text(f$from, content) && name_in_text(f$to, content),
+        grounded = is_grounded(f$evidence, content), evidence_pos = evidence_pos(f$evidence, content), named = endpoints_named(f$from, from_type, f$to, to_type, rel@one_per, content),
         valid_from = valid_from, valid_to = valid_to,
-        attributes = if (length(f$attributes)) to_json(f$attributes) else NA_character_
+        attributes = if (length(f$attributes)) to_json(f$attributes) else NA_character_,
+        stance = if (is_string(f$stance) && f$stance %in% stances) f$stance else "stated",
+        said_by = if (is_string(f$said_by) && nzchar(trimws(f$said_by))) trimws(f$said_by) else NA_character_
       )
     }))
   }))

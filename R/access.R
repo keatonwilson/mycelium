@@ -50,14 +50,20 @@ edge_rows <- function(g, ids = NULL, as_of = Sys.time(), include_superseded = FA
   as_tibble(DBI::dbGetQuery(g@con, paste("
     SELECT e.edge_id, e.relation, f.name AS \"from\", t.name AS \"to\", e.fact, e.valid_from, e.valid_to,
       CASE WHEN e.expired_at IS NOT NULL THEN 'retracted' WHEN e.valid_from > $1 THEN 'future'
-        WHEN e.valid_to <= $1 THEN 'superseded' WHEN e.contested THEN 'contested' ELSE 'current' END AS status,
+        WHEN e.valid_to <= $1 THEN 'superseded' WHEN e.stance = 'proposed' THEN 'proposed'
+        WHEN e.contested THEN 'contested' ELSE 'current' END AS status,
       e.source_tier,
       (SELECT count(DISTINCT p.source) FROM myc_edge_support s JOIN myc_episodes p USING (episode_id)
         WHERE s.edge_id = e.edge_id AND p.status = 'extracted')::INTEGER AS support,
       coalesce((SELECT bool_or(s.grounded) FROM myc_edge_support s JOIN myc_episodes p USING (episode_id)
         WHERE s.edge_id = e.edge_id AND p.status = 'extracted' AND ", sql_vouches("p", "e"), "), FALSE)
         OR e.source_tier = 'human_verified' AS grounded,
-      ep.source, ep.source_type, ep.chunk_ref, e.recorded_at, e.invalidated_by, e.attributes, e.from_id, e.to_id
+      ep.source, ep.source_type, ep.chunk_ref, e.recorded_at, e.invalidated_by, e.attributes, e.from_id, e.to_id,
+      e.stance,
+      (SELECT any_value(s.said_by) FROM myc_edge_support s WHERE s.edge_id = e.edge_id AND s.episode_id = e.episode_id) AS said_by,
+      (SELECT string_agg(DISTINCT s.said_by, ', ') FROM myc_edges p JOIN myc_edge_support s ON s.edge_id = p.edge_id
+        WHERE p.invalidated_by = e.edge_id AND p.stance = 'proposed' AND p.from_id = e.from_id AND p.to_id = e.to_id
+          AND s.said_by IS NOT NULL) AS raised_by
     FROM myc_edges e
     JOIN myc_entities f ON f.entity_id = e.from_id
     JOIN myc_entities t ON t.entity_id = e.to_id
