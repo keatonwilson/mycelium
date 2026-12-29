@@ -13,3 +13,4 @@
 ^inst/eval/graph$
 ^README\.Rmd$
 ^man/figures/logo\.svg$
+^\.roborev\.toml$
