@@ -1,0 +1,18 @@
+# roborev reviews every commit. Unset keys use the global defaults.
+agent = 'claude-code'
+exclude_patterns = ['man/*.Rd', 'site/**']
+
+review_guidelines = """
+mycelium is an R package that builds temporal knowledge graphs on ragnar stores, in DuckDB.
+- Trust is the core invariant: an agent's claim never changes a fact from a person or a document,
+  and nothing changes a human_verified fact. Disagreements are queued for review.
+- Retract and correct set expired_at (never believed); supersede sets valid_to (stopped being true).
+  Flag code that mixes them up or lets valid_to precede valid_from.
+- Fact text never changes after insert; a correction makes a new edge. Curation must be logged and undoable.
+- Flag queries over facts that ignore as_of, status or expired_at, and SQL built by pasting values.
+- Document text and model output are untrusted. Flag paths where they could execute, escape the
+  export directory, or delete files the package did not write.
+- No LLM or network calls in unit tests.
+- Simplicity is a goal. Don't ask for abstractions or new dependencies the code doesn't need.
+- Prioritise correctness, data loss and security over style.
+"""
