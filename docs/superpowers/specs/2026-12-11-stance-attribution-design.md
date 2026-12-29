@@ -105,6 +105,8 @@ unknown, as today):
 - **A new proposal** never runs `one_per` forcing and is never a candidate for closing anything.
 - **A restatement** (the support path, nothing inserted) of a `one_per` fact also rejects open
   proposals with the same anchor and a different value; no model call is made for this.
+  *(Revised 29 December 2026: a fact that isn't `decided`, restated or new, only rejects proposals
+  from earlier dates. A same-meeting "we have a hybrid kind of thing" had rejected the kinetic plan.)*
   Non-`one_per` proposals are not judged on this path and stay open until a new fact settles
   them. *(Builder's call, to avoid a judge call per restatement.)*
 - **Trust:** a fact adopts or rejects a proposal only when `authority()` of its source is at

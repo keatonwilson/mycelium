@@ -97,9 +97,13 @@ decide_fact <- function(g, f, tier, prior = prior_facts(f[0, ], tier)) {
     cand$relation == f$relation & (("to" %in% one & cand$to_id == f$to_id) | ("from" %in% one & cand$from_id == f$from_id))
   # A value held one at a time settles every other open proposal for that end, with no model call.
   rejected <- which(open_prop & anchor & !same_pair)
+  # Stating a value the same day, without deciding it, doesn't answer a proposal for another:
+  # chunks of one meeting can't be ordered, and mentions of the status quo are common.
+  weak <- !identical(f$stance, "decided") & cand$valid_from >= f$valid_from
   settle <- function(d, adopt = integer(), reject = integer()) {
     d$adopt <- cand$edge_id[unique(adopt)]
-    d$reject <- cand$edge_id[setdiff(unique(c(rejected, reject)), adopt)]
+    out <- setdiff(unique(c(rejected, reject)), adopt)
+    d$reject <- cand$edge_id[out[!weak[out]]]
     d
   }
   adopted <- which(open_prop & same_pair)
