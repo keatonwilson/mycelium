@@ -162,3 +162,27 @@ test_that("a proposal with an end date doesn't close the fact it joins", {
   expect_true(is.na(row_of(g, RIV)$valid_to))
   expect_equal(row_of(g, RIV)$status, "current")
 })
+
+test_that("a same-day restatement rejects one_per proposals only if it's a decision", {
+  g <- stance_graph()
+  put(g, "document", "J. Rivera", "2026-01-01", RIV)
+  put(g, "document", "L. Chen", "2026-02-01", CHEN, stance = "proposed")
+  put(g, "document", "J. Rivera", "2026-02-01", RIV)
+  expect_equal(row_of(g, CHEN)$status, "proposed")
+  put(g, "document", "J. Rivera", "2026-02-01", RIV, stance = "decided")
+  expect_equal(row_of(g, CHEN)$valid_to, as_utc("2026-02-01"))
+})
+
+test_that("a same-day statement of another value leaves a proposal open", {
+  g <- stance_graph()
+  put(g, "document", "L. Chen", "2026-02-01", CHEN, stance = "proposed")
+  put(g, "document", "P. Park", "2026-02-01", PARK)
+  expect_equal(row_of(g, CHEN)$status, "proposed")
+})
+
+test_that("an unknown entity name suggests names that share a word", {
+  g <- stance_graph()
+  put(g, "document", "J. Rivera", "2026-01-01", RIV)
+  expect_error(myc_history(g, "Team Acme"), "Did you mean.*Acme")
+  expect_error(myc_history(g, "Zorp"), "No entity called")
+})

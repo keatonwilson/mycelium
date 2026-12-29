@@ -41,6 +41,18 @@ myc_history <- function(g, entity) {
   new_facts(x[x$from_id == id | x$to_id == id, ])
 }
 
+# Names sharing a word with a name that matched nothing ("Team Red" finds "Red remote"),
+# so an agent has something to retry with.
+similar_names <- function(g, x, type = NULL, n = 8) {
+  all <- DBI::dbGetQuery(g@con, "SELECT e.type, e.name, e.name_norm AS norm FROM myc_entities e WHERE e.merged_into IS NULL
+    UNION SELECT e.type, e.name, a.alias_norm FROM myc_entities e JOIN myc_aliases a USING (entity_id) WHERE e.merged_into IS NULL
+    ORDER BY name")
+  if (!is.null(type)) all <- all[all$type %in% type, ]
+  words <- strsplit(norm_name(x), " ")[[1]]
+  shared <- purrr::map_int(strsplit(all$norm, " "), \(w) sum(words %in% w))
+  utils::head(unique(all$name[order(-shared)][seq_len(sum(shared > 0))]), n)
+}
+
 find_entity <- function(g, x, type = NULL, call = caller_env()) {
   if (!is_string(x)) myc_abort("{.arg entity} must be a single name or id.", "entity", call = call)
   hit <- DBI::dbGetQuery(g@con, "
@@ -48,7 +60,11 @@ find_entity <- function(g, x, type = NULL, call = caller_env()) {
     WHERE e.merged_into IS NULL AND (e.entity_id = $1 OR e.name_norm = $2 OR a.alias_norm = $2)
     ORDER BY e.type, e.name", params = list(x, norm_name(x)))
   if (!is.null(type)) hit <- hit[hit$type %in% type, ]
-  if (nrow(hit) == 0) myc_abort("No entity called {.val {x}}.", "entity", call = call)
+  if (nrow(hit) == 0) {
+    near <- similar_names(g, x, type)
+    myc_abort(c("No entity called {.val {x}}.", if (length(near)) c(i = "Did you mean {.or {.val {near}}}?")),
+      "entity", call = call)
+  }
   if (nrow(hit) > 1) {
     found <- paste0(hit$name, " (", hit$type, ", ", hit$entity_id, ")")
     myc_abort(c("{.val {x}} matches several entities; use an id.", set_names(found, rep("*", nrow(hit)))), "entity", call = call)
